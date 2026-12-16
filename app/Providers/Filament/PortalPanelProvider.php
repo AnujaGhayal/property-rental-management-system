@@ -34,7 +34,10 @@ class PortalPanelProvider extends PanelProvider
             ->colors(['primary' => Color::Teal])
             ->font('Inter')
             ->sidebarCollapsibleOnDesktop()
-            ->navigationGroups(['Approvals', 'Properties', 'Rentals', 'Payments', 'People', 'Administration', 'Reports'])
+            ->navigationGroups(['Approvals', 'Properties', 'Rentals', 'Payments', 'People', 'Administration', 'Reports', 'Account'])
+            ->userMenuItems([
+                \Filament\Actions\Action::make('my-profile')->label('My profile')->icon('heroicon-o-user-circle')->url(fn () => \App\Filament\Pages\MyProfile::getUrl()),
+            ])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\Filament\Widgets')

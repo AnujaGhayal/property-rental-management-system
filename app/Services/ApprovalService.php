@@ -22,6 +22,7 @@ use Illuminate\Validation\ValidationException;
 class ApprovalService
 {
     public const DECISIONS = ['approved', 'rejected', 'info_requested'];
+    private const GROUP_TYPES = [ApprovalType::LandlordVerification, ApprovalType::PropertyVerification];
 
     public function __construct(private NotificationService $notifier, private OtpService $otp, private SettingsService $settings) {}
 
@@ -144,10 +145,13 @@ class ApprovalService
                 'decided_by' => $actor->id, 'intervention_reason' => $intervening ? $interventionReason : null,
             ]);
 
-            // sibling requests (other admins) for the same subject/type are closed
-            ApprovalRequest::where('subject_type', $approval->subject_type)->where('subject_id', $approval->subject_id)
-                ->where('type', $approval->type->value)->where('status', ApprovalStatus::Pending->value)->where('id', '!=', $approval->id)
-                ->update(['status' => ApprovalStatus::Cancelled->value, 'comment' => 'Handled by '.$actor->name]);
+            // Admin-group requests (one per admin): the first decision wins and the siblings are closed.
+            // Never applied to agreement signing, where each party has their own separate request.
+            if (in_array($approval->type, self::GROUP_TYPES, true)) {
+                ApprovalRequest::where('subject_type', $approval->subject_type)->where('subject_id', $approval->subject_id)
+                    ->where('type', $approval->type->value)->where('status', ApprovalStatus::Pending->value)->where('id', '!=', $approval->id)
+                    ->update(['status' => ApprovalStatus::Cancelled->value, 'comment' => 'Handled by '.$actor->name]);
+            }
 
             Audit::log('approval.'.$decision, $approval, null, ['comment' => $comment, 'intervened' => $intervening], $interventionReason, $actor);
             app(WorkflowHandlers::class)->handle($approval, $decision, $comment, $actor, $extra);

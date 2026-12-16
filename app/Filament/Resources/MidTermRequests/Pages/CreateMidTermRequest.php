@@ -1,0 +1,44 @@
+<?php
+
+namespace App\Filament\Resources\MidTermRequests\Pages;
+
+use App\Filament\Resources\MidTermRequests\MidTermRequestResource;
+use App\Filament\Support\Service;
+use App\Models\Rental;
+use App\Services\AttachmentService;
+use App\Services\MidTermRequestService;
+use Filament\Notifications\Notification;
+use Filament\Resources\Pages\CreateRecord;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Validation\ValidationException;
+
+class CreateMidTermRequest extends CreateRecord
+{
+    protected static string $resource = MidTermRequestResource::class;
+    protected static bool $canCreateAnother = false;
+
+    public function getTitle(): string { return 'New mid-term request'; }
+
+    protected function handleRecordCreation(array $data): Model
+    {
+        $rental = Rental::where('tenant_id', auth()->id())->findOrFail($data['rental_id']);
+        $documents = $data['documents'] ?? [];
+        // keep only the payload fields that belong to the chosen type
+        $keep = ['add_occupant' => ['full_name', 'relationship', 'date_of_birth', 'nationality', 'id_number', 'phone', 'email'], 'remove_occupant' => ['occupant_id'],
+            'change_rent' => ['new_annual_rent'], 'change_payment_plan' => ['new_instalment_count'], 'early_termination' => ['reason'], 'change_terms' => ['terms_text'], 'other' => ['terms_text']][$data['type']] ?? [];
+        $payload = array_filter(array_intersect_key($data['payload'] ?? [], array_flip($keep)), fn ($v) => $v !== null && $v !== '');
+        try {
+            $req = app(MidTermRequestService::class)->submit(auth()->user(), $rental, [
+                'type' => $data['type'], 'effective_date' => $data['effective_date'], 'title' => $data['title'] ?? null, 'details' => $data['details'] ?? '', 'payload' => $payload,
+            ]);
+        } catch (ValidationException $e) {
+            Notification::make()->danger()->title('Request not submitted')->body(Service::errors($e))->send();
+            throw ValidationException::withMessages(collect($e->errors())->mapWithKeys(fn ($m, $k) => ['data.'.($k === 'rental' ? 'rental_id' : $k) => $m])->all());
+        }
+        if ($documents) app(AttachmentService::class)->attachStored($req, $documents, 'request_documents', auth()->user());
+        return $req;
+    }
+
+    protected function getCreatedNotificationTitle(): ?string { return 'Request sent to the landlord'; }
+    protected function getCreateFormAction(): \Filament\Actions\Action { return parent::getCreateFormAction()->label('Submit request'); }
+}
