@@ -29,6 +29,15 @@ class PropertySubmissionService
         if (! $tenant->isTenant()) throw ValidationException::withMessages(['tenant' => 'Only tenants use this form.']);
         // The owner can be picked from registered landlords OR typed in by name. An unregistered owner means Admin reviews it.
         $landlord = ! empty($d['landlord_id']) ? User::find($d['landlord_id']) : null;
+        // No dropdown pick: try to recognise a registered, verified landlord from the typed name / contact so THEY get Accept/Decline.
+        if (! $landlord && (filled($d['landlord_name'] ?? null) || filled($d['landlord_contact'] ?? null))) {
+            $name = trim((string) ($d['landlord_name'] ?? '')); $contact = trim((string) ($d['landlord_contact'] ?? ''));
+            $matches = User::role('landlord')->where('status', 'active')
+                ->whereHas('landlordDetail', fn ($q) => $q->where('verification_status', VerificationStatus::Verified->value))
+                ->where(fn ($q) => $q->when($contact !== '', fn ($w) => $w->orWhere('email', $contact)->orWhere('phone', $contact))
+                    ->when($name !== '', fn ($w) => $w->orWhereRaw('LOWER(name) = ?', [mb_strtolower($name)])))->get();
+            if ($matches->count() === 1) { $landlord = $matches->first(); $d['landlord_id'] = $landlord->id; }
+        }
         if (! empty($d['landlord_id']) && (! $landlord || ! $landlord->isLandlord() || $landlord->landlordDetail?->verification_status !== VerificationStatus::Verified || $landlord->status !== 'active')) {
             throw ValidationException::withMessages(['landlord_id' => 'That landlord is not available. Clear the selection and type the owner\'s name instead.']);
         }

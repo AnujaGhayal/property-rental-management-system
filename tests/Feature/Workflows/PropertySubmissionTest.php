@@ -165,4 +165,11 @@ class PropertySubmissionTest extends TestCase
         $this->actingAs($this->landlord)->get('/portal')->assertOk()->assertDontSee('Search for a property');
         $this->actingAs($this->landlord)->get(route('approvals.show', $a))->assertOk()->assertSee('✓ Accept', false)->assertSee('✕ Decline', false);
     }
+
+    public function test_typed_owner_name_matching_a_registered_landlord_routes_to_that_landlord(): void
+    {
+        $s = app(PropertySubmissionService::class)->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => strtoupper($this->landlord->name)]));
+        $this->assertSame($this->landlord->id, $s->landlord_id);
+        $this->assertSame($this->landlord->id, $this->pendingApproval($s)->approver_id);
+    }
 }
