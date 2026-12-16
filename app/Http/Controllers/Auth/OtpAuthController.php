@@ -1,0 +1,204 @@
+<?php
+
+namespace App\Http\Controllers\Auth;
+
+use App\Enums\Role;
+use App\Exceptions\OtpException;
+use App\Http\Controllers\Controller;
+use App\Models\LandlordDetail;
+use App\Models\TenantDetail;
+use App\Models\User;
+use App\Models\UserProfile;
+use App\Services\OtpService;
+use App\Support\Audit;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+
+/** OTP-only authentication: registration, login, verification, resend and logout. */
+class OtpAuthController extends Controller
+{
+    public function __construct(private OtpService $otp) {}
+
+    // ---------- Login ----------
+    public function showLogin() { return view('auth.login'); }
+
+    public function sendLoginCode(Request $request): RedirectResponse
+    {
+        $data = $request->validate(['identifier' => ['required', 'string', 'max:190']], ['identifier.required' => 'Enter your email address or mobile number.']);
+        $id = $this->identifier($data['identifier'], 'identifier');
+
+        $user = $this->findUser($id);
+        if ($user && $user->status !== 'active') {
+            throw ValidationException::withMessages(['identifier' => 'This account is suspended. Please contact support.']);
+        }
+        if ($user) { // unknown identifiers get the same response so accounts cannot be enumerated
+            try { $this->otp->issue($id, 'login', $user); }
+            catch (OtpException $e) { throw ValidationException::withMessages(['identifier' => $e->getMessage()]); }
+        }
+        $request->session()->put('otp.login', $id);
+        return redirect()->route('login.verify')->with('status', 'If an account exists for that contact, a verification code has been sent.');
+    }
+
+    public function showLoginVerify(Request $request)
+    {
+        abort_unless($request->session()->has('otp.login'), 302, '', ['Location' => route('login')]);
+        return view('auth.verify', ['mode' => 'login', 'identifier' => $request->session()->get('otp.login'), 'action' => route('login.verify.submit'), 'resend' => route('login.resend')]);
+    }
+
+    public function verifyLogin(Request $request): RedirectResponse
+    {
+        $request->validate(['code' => ['required', 'digits:6']], ['code.required' => 'Enter the 6-digit code.', 'code.digits' => 'The code must be 6 digits.']);
+        $id = $request->session()->get('otp.login') ?? throw ValidationException::withMessages(['code' => 'Your session expired. Please start again.']);
+        try {
+            $record = $this->otp->verify($id, 'login', $request->code);
+        } catch (OtpException $e) {
+            throw ValidationException::withMessages(['code' => $e->reason === 'missing' ? 'Invalid or expired code.' : $e->getMessage()]);
+        }
+        $user = $this->findUser($id);
+        if (! $user || $user->status !== 'active') throw ValidationException::withMessages(['code' => 'Invalid or expired code.']);
+
+        $this->markVerified($user, $record->channel);
+        return $this->loginAndRedirect($request, $user);
+    }
+
+    public function resendLogin(Request $request): RedirectResponse
+    {
+        $id = $request->session()->get('otp.login') ?? throw ValidationException::withMessages(['code' => 'Your session expired. Please start again.']);
+        if ($user = $this->findUser($id)) {
+            try { $this->otp->issue($id, 'login', $user); }
+            catch (OtpException $e) { throw ValidationException::withMessages(['code' => $e->getMessage()]); }
+        }
+        return back()->with('status', 'A new code has been sent if the account exists.');
+    }
+
+    // ---------- Registration ----------
+    public function showRegister(Request $request) { return view('auth.register', ['type' => $request->query('type', 'tenant')]); }
+
+    public function register(Request $request): RedirectResponse
+    {
+        $email = $request->filled('email') ? OtpService::normalise($request->email) : null;
+        $phone = $request->filled('phone') ? OtpService::normalise($request->phone) : null;
+        $request->merge(['email' => $email, 'phone' => $phone]);
+
+        $data = $request->validate([
+            'account_type' => ['required', Rule::in([Role::Landlord->value, Role::Tenant->value])],
+            'name' => ['required', 'string', 'min:3', 'max:120', "regex:/^[\\pL\\pM .'\\-]+$/u"],
+            'email' => ['nullable', 'email:rfc', 'max:190', 'required_without:phone'],
+            'phone' => ['nullable', 'regex:/^\+[1-9]\d{7,14}$/', 'required_without:email'],
+            'verify_via' => ['required', Rule::in(['email', 'sms'])],
+            'terms' => ['accepted'],
+        ], [
+            'account_type.required' => 'Choose whether you are a landlord or a tenant.',
+            'name.regex' => 'Name may contain letters, spaces, apostrophes, dots and hyphens only.',
+            'email.required_without' => 'Enter an email address or a mobile number.',
+            'phone.required_without' => 'Enter a mobile number or an email address.',
+            'phone.regex' => 'Enter the mobile number with country code, e.g. +971501234567.',
+            'terms.accepted' => 'You must accept the terms to create an account.',
+        ]);
+        if ($data['verify_via'] === 'email' && ! $email) throw ValidationException::withMessages(['verify_via' => 'Provide an email address to verify by email.']);
+        if ($data['verify_via'] === 'sms' && ! $phone) throw ValidationException::withMessages(['verify_via' => 'Provide a mobile number to verify by SMS.']);
+
+        // Existing, still-unverified registration with the same contact may resume; anything else is a duplicate.
+        $existing = collect([$email ? User::where('email', $email)->first() : null, $phone ? User::where('phone', $phone)->first() : null])->filter()->unique('id');
+        $user = null;
+        if ($existing->count() > 1) throw ValidationException::withMessages(['email' => 'These contact details belong to different accounts.']);
+        if ($existing->count() === 1) {
+            $u = $existing->first();
+            if ($u->isVerified()) throw ValidationException::withMessages([$email && $u->email === $email ? 'email' : 'phone' => 'An account already exists with these details. Please sign in instead.']);
+            $user = $u;
+        }
+
+        $user ??= DB::transaction(function () use ($data, $email, $phone) {
+            $u = User::create(['name' => $data['name'], 'email' => $email, 'phone' => $phone, 'notification_preference' => $data['verify_via'] === 'sms' ? 'sms' : 'email']);
+            $u->assignRole($data['account_type']);
+            UserProfile::create(['user_id' => $u->id]);
+            $data['account_type'] === Role::Landlord->value ? LandlordDetail::create(['user_id' => $u->id]) : TenantDetail::create(['user_id' => $u->id]);
+            Audit::log('user.registered', $u, null, ['role' => $data['account_type']], null, $u);
+            return $u;
+        });
+
+        $id = $data['verify_via'] === 'email' ? $email : $phone;
+        try { $this->otp->issue($id, 'register', $user); }
+        catch (OtpException $e) { throw ValidationException::withMessages(['verify_via' => $e->getMessage()]); }
+        $request->session()->put('otp.register', $id);
+        return redirect()->route('register.verify')->with('status', 'We sent a 6-digit code to '.$this->mask($id).'.');
+    }
+
+    public function showRegisterVerify(Request $request)
+    {
+        abort_unless($request->session()->has('otp.register'), 302, '', ['Location' => route('register')]);
+        return view('auth.verify', ['mode' => 'register', 'identifier' => $request->session()->get('otp.register'), 'action' => route('register.verify.submit'), 'resend' => route('register.resend')]);
+    }
+
+    public function verifyRegister(Request $request): RedirectResponse
+    {
+        $request->validate(['code' => ['required', 'digits:6']], ['code.required' => 'Enter the 6-digit code.', 'code.digits' => 'The code must be 6 digits.']);
+        $id = $request->session()->get('otp.register') ?? throw ValidationException::withMessages(['code' => 'Your session expired. Please register again.']);
+        try { $record = $this->otp->verify($id, 'register', $request->code); }
+        catch (OtpException $e) { throw ValidationException::withMessages(['code' => $e->getMessage()]); }
+        $user = $this->findUser($id) ?? throw ValidationException::withMessages(['code' => 'Account not found.']);
+        $this->markVerified($user, $record->channel);
+        $request->session()->forget('otp.register');
+        Audit::log('user.verified', $user, null, ['channel' => $record->channel], null, $user);
+        return $this->loginAndRedirect($request, $user);
+    }
+
+    public function resendRegister(Request $request): RedirectResponse
+    {
+        $id = $request->session()->get('otp.register') ?? throw ValidationException::withMessages(['code' => 'Your session expired. Please register again.']);
+        $user = $this->findUser($id);
+        try { $this->otp->issue($id, 'register', $user); }
+        catch (OtpException $e) { throw ValidationException::withMessages(['code' => $e->getMessage()]); }
+        return back()->with('status', 'A new code has been sent.');
+    }
+
+    // ---------- Logout ----------
+    public function logout(Request $request): RedirectResponse
+    {
+        Auth::guard('web')->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+        return redirect()->route('login')->with('status', 'You have been signed out.');
+    }
+
+    // ---------- helpers ----------
+    private function identifier(string $raw, string $field): string
+    {
+        $id = OtpService::normalise($raw);
+        if (str_contains($id, '@')) {
+            if (! filter_var($id, FILTER_VALIDATE_EMAIL)) throw ValidationException::withMessages([$field => 'Enter a valid email address.']);
+        } elseif (! OtpService::isValidPhone($id)) {
+            throw ValidationException::withMessages([$field => 'Enter a valid email address or a mobile number with country code (e.g. +971501234567).']);
+        }
+        return $id;
+    }
+
+    private function findUser(string $id): ?User
+    {
+        return str_contains($id, '@') ? User::where('email', $id)->first() : User::where('phone', $id)->first();
+    }
+
+    private function markVerified(User $user, string $channel): void
+    {
+        $user->forceFill($channel === 'email' ? ['email_verified_at' => $user->email_verified_at ?? now()] : ['phone_verified_at' => $user->phone_verified_at ?? now()])->save();
+    }
+
+    private function loginAndRedirect(Request $request, User $user): RedirectResponse
+    {
+        Auth::guard('web')->login($user);
+        $request->session()->regenerate(); // prevents session fixation
+        $request->session()->forget(['otp.login']);
+        $user->forceFill(['last_login_at' => now()])->save();
+        Audit::log('user.login', $user, null, null, null, $user);
+        return redirect()->intended('/portal');
+    }
+
+    private function mask(string $id): string
+    {
+        return str_contains($id, '@') ? preg_replace('/(?<=.).(?=[^@]*@)/', '*', $id) : substr($id, 0, 4).str_repeat('*', max(0, strlen($id) - 7)).substr($id, -3);
+    }
+}

@@ -1,0 +1,7 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{ config('app.name') }}</title>
+<style>body{margin:0;font-family:Inter,"Segoe UI",system-ui,sans-serif;background:#f8fafc;color:#0f172a}header{background:#0f766e;color:#fff;padding:14px 24px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}header a{color:#fff;margin-left:16px;text-decoration:none;font-weight:600}main{max-width:1100px;margin:auto;padding:20px}
+.b{display:inline-block;background:#0f766e;color:#fff;padding:12px 22px;border-radius:10px;text-decoration:none;font-weight:600;margin:4px}.b.o{background:#fff;color:#0f766e;border:1px solid #0f766e}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}.c{background:#fff;border-radius:14px;padding:18px;box-shadow:0 2px 10px rgba(0,0,0,.05)}.c h3{margin:0 0 4px;font-size:16px}.c .p{color:#0f766e;font-weight:700;margin-top:8px}.c small{color:#64748b}
+form.f{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px}form.f input,form.f button{padding:10px 12px;border:1px solid #d7dedd;border-radius:8px;font-size:14px}form.f button{background:#0f766e;color:#fff;border:0}</style></head>
+<body><header><strong>{{ config('app.name') }}</strong><nav><a href="{{ route('listings') }}">Listings</a>@auth<a href="{{ url('/portal') }}">Portal</a>@else<a href="{{ route('login') }}">Sign in</a><a href="{{ route('register') }}">Register</a>@endauth</nav></header>
+<main>@yield('content')</main></body></html>
