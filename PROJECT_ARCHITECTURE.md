@@ -35,6 +35,7 @@ No passwords. Registration and login both end in an OTP check (`OtpAuthControlle
 * **New Rental**: apply (row-locked, reserves unit) → landlord approval → rental + schedule + agreement → both parties sign through the approval page → deposit + start date activate the rental.
 * **Renewal**: tenant request → approve / reject / info / counter-offer → *new* linked rental + renewal agreement (parent = previous agreement) → signatures. Previous rental/agreement untouched.
 * **Mid-term Request**: validated against rental status/dates at submission *and* approval → amendment agreement version → signatures → `AmendmentApplier` applies occupant/rent/plan/termination changes; parent version becomes `superseded`.
+* **Property submission** (tenant-proposed property): `PropertySubmissionService` – landlord approval via the standard approval page; approval creates Property + ownership + unit under the landlord (status `pending_verification`, then normal admin verification); both outcomes notify the tenant with the landlord's message.
 * **Payments**: instalments 1–12 (equal or explicit schedule); `PaymentService::payNow` simulates success/failure with locking, idempotency key and receipts. A real gateway would be added as an adapter behind `PaymentService::payNow` (nothing real is implemented).
 
 ## Files

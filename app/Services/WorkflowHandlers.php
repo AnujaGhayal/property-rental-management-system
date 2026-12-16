@@ -18,6 +18,7 @@ class WorkflowHandlers
             ApprovalType::NewRental => app(RentalApplicationService::class)->applyDecision($subject, $decision, $comment, $actor),
             ApprovalType::Renewal => app(RenewalService::class)->applyDecision($subject, $decision, $comment, $actor),
             ApprovalType::MidTermRequest => app(MidTermRequestService::class)->applyDecision($subject, $decision, $comment, $actor),
+            ApprovalType::PropertySubmission => app(PropertySubmissionService::class)->applyDecision($subject, $decision, $comment, $actor),
             ApprovalType::AgreementSigning => app(AgreementService::class)->applySigningDecision($subject, $approval, $decision, $comment, $actor, $extra),
         };
     }

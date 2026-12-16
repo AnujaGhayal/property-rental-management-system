@@ -78,6 +78,8 @@ class ApprovalController extends Controller
             $s instanceof \App\Models\RenewalRequest => ['Unit' => $s->rental->unit->full_label, 'Tenant' => $s->tenant->name, 'Current term ends' => $d($s->rental->end_date), 'Proposed start' => $d($s->proposed_start_date), 'Proposed end' => $d($s->proposed_end_date),
                 'Proposed annual rent' => Money::format($s->proposed_annual_rent), 'Current annual rent' => Money::format($s->rental->annual_rent), 'Proposed deposit' => Money::format($s->proposed_security_deposit), 'Instalments' => $s->proposed_instalment_count, 'Message' => $s->message ?: '—'],
             $s instanceof \App\Models\MidTermRequest => ['Unit' => $s->rental->unit->full_label, 'Tenant' => $s->tenant->name, 'Request' => $s->type->getLabel(), 'Effective date' => $d($s->effective_date), 'Details' => $s->details],
+            $s instanceof \App\Models\PropertySubmission => ['Submitted by' => $s->tenant->name, 'Relationship' => $s->relationship, 'Property' => $s->name, 'Type' => $s->type->getLabel(), 'Address' => $s->address_line.', '.$s->city,
+                'Title deed no.' => $s->title_deed_number, 'Unit' => $s->unit_number.' · '.$s->bedrooms.' bed / '.$s->bathrooms.' bath', 'Annual rent' => Money::format($s->annual_rent), 'Deposit' => Money::format($s->security_deposit), 'Message' => $s->message ?: '—'],
             $s instanceof \App\Models\Agreement => ['Agreement' => $s->title, 'Reference' => $s->reference, 'Version' => $s->version, 'Term' => $d($s->start_date).' – '.$d($s->end_date), 'Tenant signed' => $s->tenant_signed_at?->format('d M Y H:i') ?? 'Not yet', 'Landlord signed' => $s->landlord_signed_at?->format('d M Y H:i') ?? 'Not yet'],
             default => [],
         };

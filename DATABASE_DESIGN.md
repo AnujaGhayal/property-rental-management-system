@@ -48,6 +48,7 @@ approval_requests (polymorphic subject) · notification_logs · audit_logs (poly
 | `agreement_amendments` | base agreement, resulting agreement version, originating `mid_term_request_id`, type, effective date, summary, changes (JSON) |
 | `renewal_requests` | rental, tenant, landlord, proposed start/end/rent/deposit/instalments, counter-offer columns, status, decision data, `new_rental_id` |
 | `mid_term_requests` | rental, tenant, landlord, `type` (add/remove occupant, change terms/rent/payment plan, early termination, other), `effective_date`, details, `payload` (JSON), status, `amendment_agreement_id` |
+| `property_submissions` | tenant-proposed property + first unit: tenant, named landlord, property/unit fields, title deed no., relationship, status, landlord's decision message, `property_id` once approved |
 | `occupants` | rental, name, relationship, DOB, nationality, ID, contact, moved in/out |
 | `instalments` | rental, optional agreement, sequence, **period_start/period_end**, **due_date**, **amount**, `paid_amount`, `status` (scheduled/partially_paid/paid/waived/cancelled; *overdue is derived* from due date), `paid_at`, reminder bookkeeping. Amounts may be unequal. |
 | `payments` | **dummy payments**: instalment, rental, payer, `reference` (unique), `idempotency_key` (unique), amount, currency, method (dummy_card/dummy_bank/manual), `status` (pending/succeeded/failed/refunded), failure reason, unique `receipt_number`, `recorded_by` for manual entries |

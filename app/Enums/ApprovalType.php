@@ -16,9 +16,10 @@ enum ApprovalType: string implements HasLabel, HasColor
     case Renewal = 'renewal';
     case MidTermRequest = 'mid_term_request';
     case AgreementSigning = 'agreement_signing';
+    case PropertySubmission = 'property_submission';
 
     public function colors(): array
     {
-        return ['landlord_verification'=>'info','property_verification'=>'info','new_rental'=>'success','renewal'=>'warning','mid_term_request'=>'warning','agreement_signing'=>'primary'];
+        return ['landlord_verification'=>'info','property_verification'=>'info','new_rental'=>'success','renewal'=>'warning','mid_term_request'=>'warning','agreement_signing'=>'primary','property_submission'=>'success'];
     }
 }

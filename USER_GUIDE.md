@@ -11,6 +11,7 @@ After signing in you land on the **portal** (`/portal`). Menus and dashboards de
 
 ## Tenant
 1. **Search properties** – only available units of verified properties. Filter by city, type, bedrooms, bathrooms, furnishing, rent, availability. *Apply*.
+1b. **Add a property** – tenants can propose a property (e.g. one they manage for an owner): *Add a property* → choose the verified landlord, enter property, title deed and one unit. The landlord gets an e-mail/SMS approval request. If they **accept** (message optional) the property is added under their account and goes to admin verification; if they **decline** (message required) nothing is added. You are notified of the outcome either way, including the landlord's message.
 2. **Apply (New Rental)** – start date, duration, number of instalments (1–12, schedule preview is calculated), occupants, employment/income, documents. The unit is reserved for you (default 48 h) while the landlord decides. Respond to information requests under **My applications**.
 3. **Agreement** – when accepted you get a sign request. Open it from *Approvals* (or the e-mail link), read the agreement, type your full name and confirm with the code. *This is an OTP-confirmed acknowledgement, not a certified e-signature.*
 4. **Instalments / Payments** – *Pay now* runs a **simulation** (choose success or a failure type; no card or bank data is ever entered). Receipts are downloadable for successful payments.
@@ -19,6 +20,7 @@ After signing in you land on the **portal** (`/portal`). Menus and dashboards de
 
 ## Landlord
 * **My profile → Submit for verification** (ID, ownership, company/licence, documents). 
+* **Property submissions** – properties proposed by tenants for you: *Review & decide* (accept with an optional message, or decline with a message).
 * **Properties / Buildings / Units** – your own only. A property needs ownership details (title deed) and your verified status before *Submit for verification*; only verified properties show their units to tenants.
 * **New Rental applications / Renewals / Mid-term Requests** – *Review & decide*; renewals also allow *Counter-offer*.
 * **Rentals, Agreements, Instalments, Payments** – read-only views of your tenants' data.
