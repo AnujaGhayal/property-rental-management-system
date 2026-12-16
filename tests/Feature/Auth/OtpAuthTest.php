@@ -246,4 +246,27 @@ class OtpAuthTest extends TestCase
         $this->assertTrue(OtpService::isValidPhone('+971501234567'));
         $this->assertFalse(OtpService::isValidPhone('0501234567'));
     }
+
+    public function test_login_role_picker_lets_staff_in_and_catches_wrong_choices(): void
+    {
+        Mail::fake();
+        $admin = $this->makeUser(\App\Enums\Role::Admin, ['email' => 'staff@test.local']);
+        $this->get('/login')->assertOk()->assertSee('Admin / Superadmin')->assertSee('Landlord')->assertSee('Tenant');
+
+        // wrong choice: a valid code is not enough, the account is an Admin account
+        $this->post('/login/send', ['identifier' => 'staff@test.local', 'login_as' => 'tenant'])->assertRedirect(route('login.verify'));
+        $this->post('/login/verify', ['code' => $this->capturedEmailCode()])->assertRedirect(route('login'))->assertSessionHasErrors('identifier');
+        $this->assertGuest();
+
+        // right choice
+        $this->travel(2)->minutes();
+        $this->post('/login/send', ['identifier' => 'staff@test.local', 'login_as' => 'staff'])->assertRedirect(route('login.verify'));
+        $this->post('/login/verify', ['code' => $this->capturedEmailCode()])->assertRedirect('/portal');
+        $this->assertAuthenticatedAs($admin);
+    }
+
+    public function test_login_role_value_must_be_one_of_the_three(): void
+    {
+        $this->post('/login/send', ['identifier' => 'x@test.local', 'login_as' => 'superhero'])->assertSessionHasErrors('login_as');
+    }
 }
