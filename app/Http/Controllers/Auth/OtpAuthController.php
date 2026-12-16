@@ -28,7 +28,7 @@ class OtpAuthController extends Controller
 
     public function sendLoginCode(Request $request): RedirectResponse
     {
-        $data = $request->validate(['identifier' => ['required', 'string', 'max:190'], 'login_as' => ['nullable', Rule::in(['tenant', 'landlord', 'staff'])]],
+        $data = $request->validate(['identifier' => ['required', 'string', 'max:190'], 'login_as' => ['nullable', Rule::in(['tenant', 'landlord', 'admin', 'superadmin'])]],
             ['identifier.required' => 'Enter your email address or mobile number.', 'login_as.in' => 'Choose how you are signing in.']);
         $id = $this->identifier($data['identifier'], 'identifier');
         $request->session()->put('otp.login_as', $data['login_as'] ?? null);
@@ -66,7 +66,7 @@ class OtpAuthController extends Controller
         // The account's real role always decides access; the picker only makes the sign-in page clear and catches mix-ups.
         $as = $request->session()->get('otp.login_as');
         if ($as && ! $this->matchesLoginRole($user, $as)) {
-            $actual = $user->isStaff() ? 'Admin / Superadmin' : ($user->isLandlord() ? 'Landlord' : 'Tenant');
+            $actual = $user->isSuperadmin() ? 'Superadmin' : ($user->isAdmin() ? 'Admin' : ($user->isLandlord() ? 'Landlord' : 'Tenant'));
             $request->session()->forget(['otp.login', 'otp.login_as']);
             return redirect()->route('login')->withInput(['identifier' => $user->email ?? $id])
                 ->withErrors(['identifier' => "That is {$this->article($actual)} {$actual} account, not {$this->loginRoleLabel($as)}. Please choose “{$actual}” and sign in again."]);
@@ -186,12 +186,12 @@ class OtpAuthController extends Controller
     // ---------- helpers ----------
     private function matchesLoginRole(User $u, string $as): bool
     {
-        return match ($as) { 'staff' => $u->isStaff(), 'landlord' => $u->isLandlord(), 'tenant' => $u->isTenant(), default => true };
+        return match ($as) { 'superadmin' => $u->isSuperadmin(), 'admin' => $u->isAdmin(), 'landlord' => $u->isLandlord(), 'tenant' => $u->isTenant(), default => true };
     }
 
     private function article(string $w): string { return in_array(strtolower($w[0]), ['a', 'e', 'i', 'o', 'u'], true) ? 'an' : 'a'; }
 
-    private function loginRoleLabel(string $as): string { return ['staff' => 'Admin / Superadmin', 'landlord' => 'Landlord', 'tenant' => 'Tenant'][$as] ?? $as; }
+    private function loginRoleLabel(string $as): string { return ['superadmin' => 'Superadmin', 'admin' => 'Admin', 'landlord' => 'Landlord', 'tenant' => 'Tenant'][$as] ?? $as; }
 
     private function identifier(string $raw, string $field): string
     {

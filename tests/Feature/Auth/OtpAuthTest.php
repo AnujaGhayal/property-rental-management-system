@@ -251,7 +251,7 @@ class OtpAuthTest extends TestCase
     {
         Mail::fake();
         $admin = $this->makeUser(\App\Enums\Role::Admin, ['email' => 'staff@test.local']);
-        $this->get('/login')->assertOk()->assertSee('Admin / Superadmin')->assertSee('Landlord')->assertSee('Tenant');
+        $this->get('/login')->assertOk()->assertSee('Superadmin')->assertSee('Admin')->assertSee('Landlord')->assertSee('Tenant');
 
         // wrong choice: a valid code is not enough, the account is an Admin account
         $this->post('/login/send', ['identifier' => 'staff@test.local', 'login_as' => 'tenant'])->assertRedirect(route('login.verify'));
@@ -260,7 +260,12 @@ class OtpAuthTest extends TestCase
 
         // right choice
         $this->travel(2)->minutes();
-        $this->post('/login/send', ['identifier' => 'staff@test.local', 'login_as' => 'staff'])->assertRedirect(route('login.verify'));
+        $this->post('/login/send', ['identifier' => 'staff@test.local', 'login_as' => 'superadmin'])->assertRedirect(route('login.verify'));
+        $this->post('/login/verify', ['code' => $this->capturedEmailCode()])->assertRedirect(route('login'))->assertSessionHasErrors('identifier'); // an Admin is not a Superadmin
+        $this->assertGuest();
+
+        $this->travel(4)->minutes();
+        $this->post('/login/send', ['identifier' => 'staff@test.local', 'login_as' => 'admin'])->assertRedirect(route('login.verify'));
         $this->post('/login/verify', ['code' => $this->capturedEmailCode()])->assertRedirect('/portal');
         $this->assertAuthenticatedAs($admin);
     }
