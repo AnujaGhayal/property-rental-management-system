@@ -18,8 +18,8 @@ cp .env.example .env        # already configured if you are using the provided .
 php artisan key:generate    # only for a fresh .env
 scripts/dev-services.sh start   # project MySQL (docker, 127.0.0.1:3308) + MailHog
 php artisan migrate --seed      # roles, permissions, templates, demo data (local env only)
-php artisan storage:link        # not required: documents are on a private disk
-php artisan serve --port=8080   # → http://localhost:8080
+php artisan filament:assets       # publish Filament CSS/JS to public/ (required, once per install/upgrade)
+php artisan serve --port=8001   # → http://localhost:8001
 ```
 For the scheduler (reminders, expiry, reservation release): `php artisan schedule:work` (or a cron entry `* * * * * php artisan schedule:run`).
 
@@ -98,5 +98,5 @@ Other docs: [DATABASE_DESIGN.md](DATABASE_DESIGN.md), [PROJECT_ARCHITECTURE.md](
 * **"Please wait N seconds"** – OTP resend cooldown (60 s default; 5 codes/hour/contact). Change in Settings.
 * **MySQL connection refused** – `scripts/dev-services.sh start`; port is 3308 (not 3306).
 * **Tests exhaust memory** – `phpunit.xml` sets 1 GB; raise if your PHP build differs.
-* **Port 8000 in use** – use `php artisan serve --port=8080` and set `APP_URL`.
+* **Port 8000 in use** – use `php artisan serve --port=8001` and set `APP_URL`.
 * **Upload rejected** – allowed: pdf, jpg, png, webp, doc(x), ≤ 10 MB.
