@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', [PublicController::class, 'home'])->name('home');
 Route::get('/listings', [PublicController::class, 'listings'])->name('listings');
 
+Route::get('/register', [OtpAuthController::class, 'showRegister'])->name('register'); // also reachable when signed in (shows a notice)
+
 Route::middleware('guest')->group(function () {
     Route::get('/login', [OtpAuthController::class, 'showLogin'])->name('login');
     Route::post('/login/send', [OtpAuthController::class, 'sendLoginCode'])->middleware('throttle:otp-send')->name('login.send');
@@ -16,7 +18,6 @@ Route::middleware('guest')->group(function () {
     Route::post('/login/verify', [OtpAuthController::class, 'verifyLogin'])->middleware('throttle:otp-verify')->name('login.verify.submit');
     Route::post('/login/resend', [OtpAuthController::class, 'resendLogin'])->middleware('throttle:otp-send')->name('login.resend');
 
-    Route::get('/register', [OtpAuthController::class, 'showRegister'])->name('register');
     Route::post('/register', [OtpAuthController::class, 'register'])->middleware('throttle:otp-send')->name('register.submit');
     Route::get('/register/verify', [OtpAuthController::class, 'showRegisterVerify'])->name('register.verify');
     Route::post('/register/verify', [OtpAuthController::class, 'verifyRegister'])->middleware('throttle:otp-verify')->name('register.verify.submit');

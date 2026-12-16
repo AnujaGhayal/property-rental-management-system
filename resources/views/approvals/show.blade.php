@@ -25,7 +25,7 @@
 
 @if($pending && ($isApprover || $canIntervene))
 <hr style="border:0;border-top:1px solid var(--b);margin:18px 0">
-@if($isApprover)
+@if($isApprover && $otpRequired)
  <form method="POST" action="{{ route('approvals.code',$approval) }}">@csrf
   <p style="font-size:14px;margin:0 0 8px">For security, confirm your decision with a one-time code.</p>
   <button class="btn" style="margin-top:6px;background:#334155" type="submit">Send me a code</button>
@@ -44,11 +44,11 @@
   <input id="sn" name="signature_name" type="text" value="{{ old('signature_name') }}" autocomplete="off">@error('signature_name')<div class="err">{{ $message }}</div>@enderror
   <p style="font-size:12px;color:var(--m)">By signing you acknowledge you have read the agreement and agree to it. This is a recorded acknowledgement in this system, not a certified electronic signature.</p>
  @endif
- @if($isApprover)
+ @if($isApprover && $otpRequired)
   <label for="code">One-time code <small>(required)</small></label>
   <input id="code" class="otp" name="code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="••••••">@error('code')<div class="err">{{ $message }}</div>@enderror
   @error('otp')<div class="err">{{ $message }}</div>@enderror
- @else
+ @elseif(!$isApprover)
   <label for="ir">Reason for intervening <small>(required, audited)</small></label>
   <input id="ir" name="intervention_reason" type="text" value="{{ old('intervention_reason') }}">@error('intervention_reason')<div class="err">{{ $message }}</div>@enderror
   <p style="font-size:12px;color:var(--m)">You are acting on behalf of {{ $approval->approver->name }}. This will be recorded in the audit log.</p>

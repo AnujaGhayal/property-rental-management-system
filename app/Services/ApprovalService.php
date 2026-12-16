@@ -81,6 +81,9 @@ class ApprovalService
     }
 
     /** Step-up challenge: send a fresh OTP to the approver before a sensitive decision. */
+    /** Extra one-time code on top of the sign-in code. Off by default; enable with PRMS_APPROVAL_OTP=true or the approval_otp_required setting. */
+    public function otpRequired(): bool { return (bool) $this->settings->get('approval_otp_required'); }
+
     public function sendChallenge(ApprovalRequest $approval, User $actor): void
     {
         $this->assertActor($approval, $actor);
@@ -119,7 +122,7 @@ class ApprovalService
             if (! $interventionReason || mb_strlen(trim($interventionReason)) < 5) {
                 throw ValidationException::withMessages(['intervention_reason' => 'A reason is required when intervening in a workflow.']);
             }
-        } else {
+        } elseif ($this->otpRequired()) {
             $id = $this->otpIdentifier($approval->approver);
             if (! $id) throw ValidationException::withMessages(['otp' => 'No verified contact method is available to receive a code.']);
             try {

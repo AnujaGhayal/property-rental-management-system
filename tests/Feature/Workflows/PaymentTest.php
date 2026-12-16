@@ -191,4 +191,14 @@ class PaymentTest extends TestCase
         $this->assertSame(0, $svc->sendReminders());
         $this->assertDatabaseHas('notification_logs', ['type' => 'payment_reminder', 'subject' => 'Payment overdue']);
     }
+
+    public function test_tenant_can_open_the_receipt_of_their_own_historic_payment_but_not_someone_elses(): void
+    {
+        $tenant = $this->makeUser(\App\Enums\Role::Tenant); $other = $this->makeUser(\App\Enums\Role::Tenant);
+        $rental = $this->registerMidterm($this->makeUnit($this->makeProperty($this->makeUser(\App\Enums\Role::Landlord))), $tenant);
+        $pay = \App\Models\Payment::create(['rental_id' => $rental->id, 'instalment_id' => $rental->instalments()->first()->id, 'amount' => '100.00', 'method' => 'dummy_card', 'status' => 'succeeded', 'reference' => 'PAY-HIST', 'paid_at' => now()]);
+        $this->actingAs($tenant)->get(route('payments.receipt', $pay))->assertOk();
+        $this->assertNotNull($pay->fresh()->receipt_number);
+        $this->actingAs($other)->get(route('payments.receipt', $pay))->assertForbidden();
+    }
 }

@@ -22,7 +22,6 @@ use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -143,12 +142,10 @@ class RentalApplicationResource extends Resource
                     ->validationMessages(['required' => 'Please tell the landlord about your employment.']),
                 TextInput::make('employer')->label('Employer')->maxLength(160)->visible(fn (Get $get) => in_array($get('employment_status'), ['employed', 'self_employed'], true))
                     ->required(fn (Get $get) => $get('employment_status') === 'employed'),
-                TextInput::make('monthly_income')->label('Monthly income')->numeric()->minValue(0)->step(0.01)->required()
+                TextInput::make('monthly_income')->label(fn (Get $get) => in_array($get('employment_status'), ['employed', 'self_employed'], true) ? 'Monthly income' : 'Monthly income / allowance / pension (optional)')->numeric()->minValue(0)->step(0.01)
+                    ->required(fn (Get $get) => in_array($get('employment_status'), ['employed', 'self_employed'], true))
                     ->prefix(app(SettingsService::class)->currency())->helperText('Shared only with the landlord and administrators.'),
                 Textarea::make('message')->label('Message to the landlord')->rows(4)->maxLength(2000)->columnSpanFull(),
-                FileUpload::make('documents')->label('Supporting documents')->multiple()->maxFiles(6)->disk('private')->visibility('private')->directory('application_documents/'.date('Y/m'))
-                    ->acceptedFileTypes(['application/pdf', 'image/jpeg', 'image/png', 'image/webp'])->maxSize(10240)
-                    ->helperText('Salary certificate, ID copy, etc. PDF or image, up to 10 MB each.')->columnSpanFull()->dehydrated(true),
             ]),
             Section::make()->schema([
                 Checkbox::make('confirm')->label('I confirm the information is accurate and understand the unit is reserved for me only for a limited time while the landlord decides.')
@@ -194,7 +191,7 @@ class RentalApplicationResource extends Resource
                 TextEntry::make('tenant.tenantDetail.rental_history_notes')->label('Rental history')->placeholder('—')->columnSpanFull(),
                 TextEntry::make('tenant.profile.nationality')->label('Nationality')->placeholder('—'),
             ]),
-            Section::make('Message & documents')->schema([
+            Section::make('Message')->schema([
                 TextEntry::make('message')->label('Message')->placeholder('No message.')->columnSpanFull(),
                 Html::make(fn (RentalApplication $record) => Ui::attachments($record)),
             ]),

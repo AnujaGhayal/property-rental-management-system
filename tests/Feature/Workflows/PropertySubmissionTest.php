@@ -57,11 +57,11 @@ class PropertySubmissionTest extends TestCase
         $this->assertSame(RequestStatus::Accepted, $s->status);
         $p = $s->property;
         $this->assertSame($this->landlord->id, $p->owner_id);
-        $this->assertSame(PropertyStatus::PendingVerification, $p->status, 'still goes through admin verification');
+        $this->assertSame(PropertyStatus::Verified, $p->status, 'owner approval is enough, no admin step');
         $this->assertSame('TD-777', $p->ownerships()->first()->title_deed_number);
         $this->assertSame('12A', Unit::first()->unit_number);
-        $this->assertSame(0, Unit::searchable()->count());
-        $this->assertSame(1, ApprovalRequest::where('type', 'property_verification')->where('status', 'pending')->count());
+        $this->assertSame(1, Unit::searchable()->count(), 'live in listings straight away');
+        $this->assertSame(0, ApprovalRequest::where('type', 'property_verification')->count(), 'no admin approval needed');
         $this->assertDatabaseHas('notification_logs', ['user_id' => $this->tenant->id, 'type' => 'property_submission_approved', 'channel' => 'email']);
     }
 

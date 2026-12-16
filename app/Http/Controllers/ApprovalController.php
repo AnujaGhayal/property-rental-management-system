@@ -29,6 +29,7 @@ class ApprovalController extends Controller
         return view('approvals.show', [
             'approval' => $approval, 'lines' => $this->lines($approval),
             'isApprover' => $user->id === $approval->approver_id,
+            'otpRequired' => $this->service->otpRequired(),
             'landlords' => ($approval->subject instanceof \App\Models\PropertySubmission && ! $approval->subject->landlord_id) ? \App\Models\User::role('landlord')->where('status', 'active')->orderBy('name')->pluck('name', 'id') : null,
             'canIntervene' => $user->id !== $approval->approver_id && $approval->type !== ApprovalType::AgreementSigning && ($user->isSuperadmin() || ($user->isAdmin() && $user->can('approvals.intervene'))),
             'pending' => $approval->isPending(),

@@ -76,7 +76,11 @@ class OtpAuthController extends Controller
     }
 
     // ---------- Registration ----------
-    public function showRegister(Request $request) { return view('auth.register', ['type' => $request->query('type', 'tenant')]); }
+    public function showRegister(Request $request)
+    {
+        if (Auth::check()) return view('auth.signed-in-notice', ['email' => $request->query('email')]);
+        return view('auth.register', ['type' => $request->query('type', 'tenant')]);
+    }
 
     public function register(Request $request): RedirectResponse
     {
@@ -163,6 +167,8 @@ class OtpAuthController extends Controller
         Auth::guard('web')->logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+        $next = (string) $request->input('next', '');
+        if (str_starts_with($next, '/register?')) return redirect($next); // only our own registration invitation links
         return redirect()->route('login')->with('status', 'You have been signed out.');
     }
 

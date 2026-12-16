@@ -31,8 +31,7 @@ class CreateRentalApplication extends CreateRecord
 
     protected function handleRecordCreation(array $data): Model
     {
-        $documents = $data['documents'] ?? [];
-        unset($data['documents'], $data['unit_id']);
+        unset($data['unit_id']);
         $unitId = (int) $this->data['unit_id'];
 
         try {
@@ -43,7 +42,6 @@ class CreateRentalApplication extends CreateRecord
             Notification::make()->danger()->title('Application not submitted')->body(Service::errors($e))->send();
             throw ValidationException::withMessages($errors);
         }
-        if ($documents) app(AttachmentService::class)->attachStored($app, $documents, 'application_documents', auth()->user());
         return $app;
     }
 

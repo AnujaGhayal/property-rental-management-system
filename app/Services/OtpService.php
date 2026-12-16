@@ -58,8 +58,25 @@ class OtpService
             'send_count' => $sentLastHour + 1, 'approval_id' => $approvalId, 'ip_address' => app()->runningInConsole() ? null : request()->ip(),
         ]);
 
-        $this->notifier->sendOtp($channel, $identifier, $code, $purpose, $user);
+        $log = $this->notifier->sendOtp($channel, $identifier, $code, $purpose, $user);
+        if ($log->status === 'failed') {
+            $otp->update(['consumed_at' => now()]); // that code never reached the user
+            throw new OtpException('We could not send the code: '.self::failureReason($channel, (string) $log->error), 'send_failed');
+        }
         return $otp;
+    }
+
+    /** A short, user-safe reason a code could not be delivered. */
+    public static function failureReason(string $channel, string $error): string
+    {
+        $e = strtolower($error);
+        $what = $channel === 'email' ? 'email' : 'text message';
+        return match (true) {
+            str_contains($e, 'connection') || str_contains($e, 'timed out') || str_contains($e, 'refused') => "the {$what} service is not reachable right now. Please try again in a minute.",
+            str_contains($e, 'invalid sender') || str_contains($e, '550') || str_contains($e, 'rejected') => "the {$what} server rejected the message. Please contact support if this continues.",
+            str_contains($e, 'invalid') && $channel !== 'email' => 'the mobile number looks invalid.',
+            default => "the {$what} could not be delivered. Please try again, or contact support if this continues.",
+        };
     }
 
     /** Verify and consume. Throws OtpException with a user-safe message on any failure. */

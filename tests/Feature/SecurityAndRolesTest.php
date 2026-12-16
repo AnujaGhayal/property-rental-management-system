@@ -203,6 +203,7 @@ class SecurityAndRolesTest extends TestCase
 
     public function test_approval_pages_are_only_visible_to_the_approver_requester_or_authorised_staff(): void
     {
+        config(['prms.defaults.approval_otp_required' => true]); // enforcement is opt-in
         [$landlord, , $unit] = $this->marketplace();
         $tenant = $this->makeUser(Role::Tenant); $stranger = $this->makeUser(Role::Tenant);
         $app = app(\App\Services\RentalApplicationService::class)->submit($tenant, $unit, ['desired_start_date' => today()->addWeek()->toDateString(), 'duration_months' => 12, 'instalment_count' => 1, 'occupants_count' => 1]);
@@ -223,6 +224,7 @@ class SecurityAndRolesTest extends TestCase
 
     public function test_deciding_over_http_needs_the_otp_and_the_wrong_user_is_blocked(): void
     {
+        config(['prms.defaults.approval_otp_required' => true]); // enforcement is opt-in
         [$landlord, , $unit] = $this->marketplace();
         $tenant = $this->makeUser(Role::Tenant);
         $app = app(\App\Services\RentalApplicationService::class)->submit($tenant, $unit, ['desired_start_date' => today()->addWeek()->toDateString(), 'duration_months' => 12, 'instalment_count' => 1, 'occupants_count' => 1]);

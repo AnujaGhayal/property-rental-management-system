@@ -30,7 +30,9 @@ class DocumentController extends Controller
     public function receipt(Payment $payment)
     {
         Gate::authorize('view', $payment);
-        abort_unless($payment->receipt_number, 404, 'No receipt: this payment did not succeed.');
+        abort_unless($payment->status === \App\Enums\PaymentStatus::Succeeded, 404, 'No receipt: this payment did not succeed.');
+        // Payments registered with a pre-existing rental have no number yet: issue it the first time the receipt is opened.
+        if (! $payment->receipt_number) $payment->update(['receipt_number' => sprintf('RCPT-%s-%06d', now()->format('Y'), $payment->id)]);
         return view('documents.receipt', ['payment' => $payment->load('instalment', 'rental.unit', 'rental.tenant', 'rental.landlord', 'recorder')]);
     }
 }

@@ -7,6 +7,7 @@ return [
     // Defaults for values that can be overridden at runtime from the Settings page (Superadmin).
     'defaults' => [
         'currency' => env('DEFAULT_CURRENCY', 'AED'),
+        'approval_otp_required' => (bool) env('PRMS_APPROVAL_OTP', false), // approvers are already signed in with a one-time code
         'otp_ttl_minutes' => 10,
         'otp_max_attempts' => 5,
         'otp_resend_cooldown_seconds' => 60,

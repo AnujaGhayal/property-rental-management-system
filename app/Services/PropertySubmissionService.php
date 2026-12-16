@@ -130,16 +130,16 @@ class PropertySubmissionService
         $note = $comment ? ' Message: '.$comment : '';
 
         if ($decision === 'approved') {
-            DB::transaction(function () use ($s) {
+            DB::transaction(function () use ($s, $actor) {
                 $p = Property::create(['owner_id' => $s->landlord_id, 'name' => $s->name, 'type' => $s->type, 'description' => $s->description, 'address_line' => $s->address_line,
-                    'area' => $s->area, 'city' => $s->city, 'emirate' => $s->emirate, 'postal_code' => $s->postal_code, 'status' => PropertyStatus::PendingVerification]);
+                    'area' => $s->area, 'city' => $s->city, 'emirate' => $s->emirate, 'postal_code' => $s->postal_code, 'status' => PropertyStatus::Verified, 'verified_by' => $actor->id, 'verified_at' => now(),
+                    'verification_notes' => 'Approved by the owner from a tenant submission.']);
                 PropertyOwnership::create(['property_id' => $p->id, 'owner_id' => $s->landlord_id, 'title_deed_number' => $s->title_deed_number]);
                 Unit::create(['property_id' => $p->id, 'unit_number' => $s->unit_number, 'bedrooms' => $s->bedrooms, 'bathrooms' => $s->bathrooms, 'area_sqm' => $s->area_sqm,
                     'furnishing' => $s->furnishing, 'annual_rent' => $s->annual_rent, 'security_deposit' => $s->security_deposit, 'status' => UnitStatus::Available]);
                 $s->update(['status' => RequestStatus::Accepted, 'property_id' => $p->id]);
-                $this->approvals->requestFromAdmins(ApprovalType::PropertyVerification, $p, $s->landlord, "Property “{$p->name}” was added from a tenant submission and needs verification.");
             });
-            $this->notifier->notify($s->tenant, 'property_submission_approved', 'Property approved', "The {$who} approved “{$s->name}”. It has been added and is now awaiting admin verification before it appears in listings.{$note}");
+            $this->notifier->notify($s->tenant, 'property_submission_approved', 'Property approved', "The {$who} approved “{$s->name}”. It has been added and is now live in the listings.{$note}");
         } elseif ($decision === 'rejected') {
             $s->update(['status' => RequestStatus::Rejected]);
             $this->notifier->notify($s->tenant, 'property_submission_rejected', 'Property declined', "The {$who} declined “{$s->name}”.{$note}");

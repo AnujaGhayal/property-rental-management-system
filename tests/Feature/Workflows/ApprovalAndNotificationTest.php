@@ -153,6 +153,7 @@ class ApprovalAndNotificationTest extends TestCase
 
     public function test_otp_step_up_is_mandatory_and_wrong_codes_are_refused(): void
     {
+        config(['prms.defaults.approval_otp_required' => true]); // enforcement is opt-in
         [$landlord, , , $approval] = $this->newApplication();
         $svc = app(ApprovalService::class);
         try { $svc->decide($approval, $landlord, 'approved', 'ok', null); $this->fail('no otp'); } catch (ValidationException $e) { $this->assertArrayHasKey('otp', $e->errors()); }
@@ -165,6 +166,7 @@ class ApprovalAndNotificationTest extends TestCase
 
     public function test_an_otp_for_one_approval_cannot_be_used_for_another(): void
     {
+        config(['prms.defaults.approval_otp_required' => true]); // enforcement is opt-in
         [$landlord, , $app, $a1] = $this->newApplication();
         $other = $this->makeUser(Role::Tenant);
         $this->plantOtp($landlord->email, 'approval', '123456', 99999);
@@ -321,5 +323,21 @@ class ApprovalAndNotificationTest extends TestCase
         $this->decide($this->pendingApproval($p, $admin), 'rejected', 'Deed does not match the owner');
         $this->assertSame(PropertyStatus::Rejected, $p->refresh()->status);
         $this->assertSame(0, \App\Models\Unit::searchable()->count());
+    }
+
+    public function test_by_default_the_signed_in_approver_decides_without_an_extra_code(): void
+    {
+        [$landlord, , , $approval] = $this->newApplication();
+        $done = app(ApprovalService::class)->decide($approval, $landlord, 'approved', null, null);
+        $this->assertSame('approved', $done->decision);
+    }
+
+    public function test_failed_code_delivery_tells_the_user_why(): void
+    {
+        $u = $this->makeUser(Role::Tenant);
+        config(['mail.default' => 'smtp', 'mail.mailers.smtp.host' => '127.0.0.1', 'mail.mailers.smtp.port' => 1]);
+        \Illuminate\Support\Facades\Mail::purge();
+        try { app(\App\Services\OtpService::class)->issue($u->email, 'login', $u); $this->fail('expected failure'); }
+        catch (\App\Exceptions\OtpException $e) { $this->assertStringContainsString('could not send the code', $e->getMessage()); $this->assertStringContainsString('not reachable', $e->getMessage()); }
     }
 }
