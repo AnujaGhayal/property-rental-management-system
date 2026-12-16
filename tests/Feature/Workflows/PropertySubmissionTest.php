@@ -164,4 +164,15 @@ class PropertySubmissionTest extends TestCase
         $this->assertSame($this->landlord->id, $s->landlord_id);
         $this->assertSame($this->landlord->id, $this->pendingApproval($s)->approver_id);
     }
+
+    public function test_two_different_unregistered_owners_are_not_treated_as_duplicates(): void
+    {
+        \Illuminate\Support\Facades\Mail::fake();
+        $svc = app(PropertySubmissionService::class);
+        $svc->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => 'Owner One', 'landlord_contact' => 'one@example.test']));
+        $svc->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => 'Owner Two', 'landlord_contact' => 'two@example.test']));
+        $this->assertSame(2, PropertySubmission::count());
+        $this->expectException(ValidationException::class);
+        $svc->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => 'Owner One', 'landlord_contact' => 'ONE@example.test']));
+    }
 }

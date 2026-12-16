@@ -53,7 +53,8 @@ class PropertySubmissionService
         }
         if ((float) ($d['annual_rent'] ?? 0) <= 0) throw ValidationException::withMessages(['annual_rent' => 'Rent must be greater than zero.']);
         if ((float) ($d['security_deposit'] ?? 0) < 0) throw ValidationException::withMessages(['security_deposit' => 'The deposit cannot be negative.']);
-        if (PropertySubmission::where('tenant_id', $tenant->id)->where('landlord_id', $landlord?->id)->where('status', RequestStatus::Submitted->value)
+        if (PropertySubmission::where('tenant_id', $tenant->id)->where(fn ($q) => $landlord ? $q->where('landlord_id', $landlord->id) : $q->whereNull('landlord_id')->whereRaw('LOWER(landlord_contact) = ?', [mb_strtolower(trim((string) ($d['landlord_contact'] ?? '')))]))
+            ->where('status', RequestStatus::Submitted->value)
             ->where('name', $d['name'])->where('unit_number', $d['unit_number'])->exists()) {
             throw ValidationException::withMessages(['name' => 'You already submitted this property to that landlord and it is awaiting a decision.']);
         }
