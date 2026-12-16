@@ -82,7 +82,7 @@ class InstalmentResource extends Resource
                 Hidden::make('idempotency_key')->default(fn () => (string) Str::uuid()),
                 Select::make('method')->label('Payment method')->required()->default('dummy_card')->options(['dummy_card' => 'Dummy card (simulated)', 'dummy_bank' => 'Dummy bank transfer (simulated)']),
                 Radio::make('outcome')->label('Simulate outcome')->required()->default('success')
-                    ->options(['success' => 'Success'] + array_map(fn ($m) => str_replace('Simulated: ', '', ucfirst($m)), PaymentService::FAILURES)),
+                    ->options(['success' => 'Success'] + array_map(fn ($m) => ucfirst(str_replace('Simulated: ', '', $m)), PaymentService::FAILURES)),
                 Checkbox::make('confirm')->label('I understand this is a simulated payment and no real money will be charged.')->accepted()->dehydrated(false),
             ])
             ->action(function (Instalment $i, array $data) {
