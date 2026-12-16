@@ -30,6 +30,10 @@ class PropertySubmissionService
         // The owner can be picked from registered landlords OR typed in by name. An unregistered owner means Admin reviews it.
         $landlord = ! empty($d['landlord_id']) ? User::find($d['landlord_id']) : null;
         // No dropdown pick: try to recognise a registered, verified landlord from the typed name / contact so THEY get Accept/Decline.
+        if (! $landlord && filled($d['landlord_contact'] ?? null)) {
+            $landlord = User::role('landlord')->where('status', 'active')->where('email', trim($d['landlord_contact']))->first();
+            if ($landlord) $d['landlord_id'] = $landlord->id;
+        }
         if (! $landlord && (filled($d['landlord_name'] ?? null) || filled($d['landlord_contact'] ?? null))) {
             $name = trim((string) ($d['landlord_name'] ?? '')); $contact = trim((string) ($d['landlord_contact'] ?? ''));
             $matches = User::role('landlord')->where('status', 'active')
@@ -41,8 +45,11 @@ class PropertySubmissionService
         if (! empty($d['landlord_id']) && (! $landlord || ! $landlord->isLandlord() || $landlord->landlordDetail?->verification_status !== VerificationStatus::Verified || $landlord->status !== 'active')) {
             throw ValidationException::withMessages(['landlord_id' => 'That landlord is not available. Clear the selection and type the owner\'s name instead.']);
         }
-        if (! $landlord && mb_strlen(trim((string) ($d['landlord_name'] ?? ''))) < 3) {
-            throw ValidationException::withMessages(['landlord_name' => 'Enter the landlord (owner) name.']);
+        if (! $landlord) {
+            if (mb_strlen(trim((string) ($d['landlord_name'] ?? ''))) < 3) throw ValidationException::withMessages(['landlord_name' => 'Enter the landlord (owner) name.']);
+            if (! filter_var(trim((string) ($d['landlord_contact'] ?? '')), FILTER_VALIDATE_EMAIL)) {
+                throw ValidationException::withMessages(['landlord_contact' => 'The owner is not registered yet. Enter their email address so we can invite them to approve.']);
+            }
         }
         if ((float) ($d['annual_rent'] ?? 0) <= 0) throw ValidationException::withMessages(['annual_rent' => 'Rent must be greater than zero.']);
         if ((float) ($d['security_deposit'] ?? 0) < 0) throw ValidationException::withMessages(['security_deposit' => 'The deposit cannot be negative.']);
@@ -59,14 +66,37 @@ class PropertySubmissionService
                 $this->approvals->request(ApprovalType::PropertySubmission, $s, $landlord, $tenant, "{$tenant->name} proposes adding the property “{$s->name}” (unit {$s->unit_number}) to your portfolio.");
                 $to = $landlord->name;
             } else {
-                foreach (User::role('admin')->where('status', 'active')->get()->whenEmpty(fn () => User::role('superadmin')->where('status', 'active')->get()) as $admin) {
-                    $this->approvals->request(ApprovalType::PropertySubmission, $s, $admin, $tenant, "{$tenant->name} proposes the property “{$s->name}” owned by “{$s->landlord_name}” (not a registered landlord). Review it and assign the landlord account when approving.");
-                }
-                $to = 'the administrators (owner “'.$s->landlord_name.'” is not registered yet)';
+                $this->invite($s);
+                $to = $s->landlord_name.' ('.$s->landlord_contact.') — invited by email to register and approve';
             }
             $this->notifier->notify($tenant, 'property_submission_sent', 'Property submitted', "“{$s->name}” was sent to {$to} for approval. You will be notified of the decision.");
             return $s;
         });
+    }
+
+    /** E-mail an unregistered owner an invitation to register (as landlord) and review the submission. */
+    public function invite(PropertySubmission $s): void
+    {
+        \Illuminate\Support\Facades\Mail::to($s->landlord_contact)->send(new \App\Mail\NotificationMail(
+            'Please approve a property listing',
+            "{$s->tenant->name} wants to add the property “{$s->name}” (unit {$s->unit_number}, AED ".number_format((float) $s->annual_rent, 2)." / year) under your name.\n\nCreate your landlord account with THIS email address ({$s->landlord_contact}) and you will be asked to accept or decline it. Nothing is added unless you accept.",
+            url('/register?type=landlord&email='.urlencode($s->landlord_contact)), 'Register & review'));
+        \App\Support\Audit::log('property_submission.owner_invited', $s, null, ['email' => $s->landlord_contact]);
+    }
+
+    /** After a landlord verifies their email at registration: attach the submissions waiting for them and request approval. */
+    public function linkInvitations(User $user): int
+    {
+        if (! $user->isLandlord() || ! $user->email || ! $user->email_verified_at) return 0;
+        $n = 0;
+        PropertySubmission::whereNull('landlord_id')->where('status', RequestStatus::Submitted->value)->whereRaw('LOWER(landlord_contact) = ?', [mb_strtolower($user->email)])->get()
+            ->each(function ($s) use ($user, &$n) {
+                $s->update(['landlord_id' => $user->id]);
+                $this->approvals->request(ApprovalType::PropertySubmission, $s, $user, $s->tenant, "{$s->tenant->name} proposes adding the property “{$s->name}” (unit {$s->unit_number}) to your portfolio.");
+                $this->notifier->notify($s->tenant, 'property_submission_sent', 'Owner registered', "{$user->name} registered and has been asked to approve “{$s->name}”.");
+                $n++;
+            });
+        return $n;
     }
 
     public function applyDecision(PropertySubmission $s, string $decision, ?string $comment, User $actor, array $extra = []): void

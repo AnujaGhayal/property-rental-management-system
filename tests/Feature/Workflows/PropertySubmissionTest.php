@@ -128,27 +128,19 @@ class PropertySubmissionTest extends TestCase
         $this->actingAs($this->landlord)->get(route('approvals.show', $a))->assertOk()->assertSee('Sunset Court')->assertSee('TD-777');
     }
 
-    public function test_owner_can_be_typed_by_name_and_admin_assigns_landlord_on_approval(): void
+    public function test_unregistered_owner_is_emailed_an_invitation_and_gets_the_request_after_registering(): void
     {
-        $s = app(PropertySubmissionService::class)->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => 'Mr Unregistered Owner']));
+        \Illuminate\Support\Facades\Mail::fake();
+        $s = app(PropertySubmissionService::class)->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => 'New Owner', 'landlord_contact' => 'new.owner@example.test']));
         $this->assertNull($s->landlord_id);
-        $admin = User::role('admin')->first();
-        $a = $this->pendingApproval($s, $admin);
-        $this->expectException(ValidationException::class);
-        try { $this->decide($a, 'approved', null); } finally {
-            $this->assertSame(0, Property::count());
-        }
-    }
+        \Illuminate\Support\Facades\Mail::assertSent(\App\Mail\NotificationMail::class, fn ($m) => $m->hasTo('new.owner@example.test') && str_contains($m->actionUrl, 'type=landlord'));
+        $this->assertSame(0, ApprovalRequest::where('type', 'property_submission')->count());
 
-    public function test_unlinked_submission_approved_with_landlord_assignment_notifies_tenant(): void
-    {
-        $s = app(PropertySubmissionService::class)->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => 'Mr Unregistered Owner']));
-        $a = $this->pendingApproval($s, User::role('admin')->first());
-        $this->decide($a, 'approved', null, ['landlord_id' => $this->landlord->id]);
-        $s->refresh();
-        $this->assertSame(RequestStatus::Accepted, $s->status);
-        $this->assertSame($this->landlord->id, $s->property->owner_id);
-        $this->assertDatabaseHas('notification_logs', ['user_id' => $this->tenant->id, 'status' => 'sent']);
+        $owner = $this->makeUser(Role::Landlord, ['email' => 'new.owner@example.test']);
+        $this->assertSame(1, app(PropertySubmissionService::class)->linkInvitations($owner));
+        $this->assertSame($owner->id, $this->pendingApproval($s->fresh(), $owner)->approver_id);
+        $this->decide($this->pendingApproval($s, $owner), 'approved', null);
+        $this->assertSame($owner->id, $s->fresh()->property->owner_id);
     }
 
     public function test_owner_name_is_required_when_no_landlord_selected(): void

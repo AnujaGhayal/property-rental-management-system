@@ -67,13 +67,14 @@ class PropertySubmissionResource extends Resource
     {
         $cur = app(SettingsService::class)->currency();
         return $schema->components([
-            Section::make('Landlord / owner')->description('A registered landlord gets an approval request by e-mail/SMS; otherwise the administrators review it. The property is added only if approved.')->columns(['default' => 1, 'md' => 2])->schema([
+            Section::make('Landlord / owner')->description('A registered landlord gets an approval request by e-mail/SMS; otherwise the owner is invited by email. The property is added only if approved.')->columns(['default' => 1, 'md' => 2])->schema([
                 Select::make('landlord_id')->label('Landlord (owner) — registered account')->searchable()->preload()->live()
                     ->options(fn () => User::role('landlord')->where('status', 'active')->whereHas('landlordDetail', fn ($d) => $d->where('verification_status', VerificationStatus::Verified->value))->pluck('name', 'id'))
                     ->helperText('Optional. Pick the owner if they already have an account here.'),
                 TextInput::make('landlord_name')->label('Landlord (owner) name')->maxLength(160)->requiredWithout('landlord_id')
-                    ->helperText('Type the owner\'s name if they are not in the list. Administrators will then review your request.'),
-                TextInput::make('landlord_contact')->label('Landlord phone or email')->maxLength(190)->helperText('Optional, helps us reach the owner.'),
+                    ->helperText('Type the owner\'s name if they are not in the list.'),
+                TextInput::make('landlord_contact')->label('Landlord email')->email()->maxLength(190)->requiredWithout('landlord_id')
+                    ->helperText('If the owner is not registered, we email them an invitation to register and accept or decline your property.'),
                 Select::make('relationship')->label('Your relationship to the property')->required()
                     ->options(['tenant' => 'I am a tenant there', 'agent' => 'I manage it for the owner', 'family' => 'Family member of the owner', 'other' => 'Other']),
             ]),

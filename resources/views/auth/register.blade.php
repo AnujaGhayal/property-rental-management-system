@@ -11,7 +11,7 @@
 <input id="name" name="name" type="text" autocomplete="name" value="{{ old('name') }}" required>@error('name')<div class="err">{{ $message }}</div>@enderror
 <div class="row"><div>
 <label for="email">Email <small>(optional if mobile given)</small></label>
-<input id="email" name="email" type="email" autocomplete="email" value="{{ old('email') }}">@error('email')<div class="err">{{ $message }}</div>@enderror</div><div>
+<input id="email" name="email" type="email" autocomplete="email" value="{{ old('email', request('email')) }}">@error('email')<div class="err">{{ $message }}</div>@enderror</div><div>
 <label for="phone">Mobile <small>(+country code)</small></label>
 <input id="phone" name="phone" type="tel" autocomplete="tel" placeholder="+971501234567" value="{{ old('phone') }}">@error('phone')<div class="err">{{ $message }}</div>@enderror</div></div>
 <label>Verify my account by <small>(required)</small></label>

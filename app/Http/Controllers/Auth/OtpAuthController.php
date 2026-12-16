@@ -142,6 +142,7 @@ class OtpAuthController extends Controller
         catch (OtpException $e) { throw ValidationException::withMessages(['code' => $e->getMessage()]); }
         $user = $this->findUser($id) ?? throw ValidationException::withMessages(['code' => 'Account not found.']);
         $this->markVerified($user, $record->channel);
+        app(\App\Services\PropertySubmissionService::class)->linkInvitations($user->fresh());
         $request->session()->forget('otp.register');
         Audit::log('user.verified', $user, null, ['channel' => $record->channel], null, $user);
         return $this->loginAndRedirect($request, $user);
