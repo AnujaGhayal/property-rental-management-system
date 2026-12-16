@@ -67,10 +67,13 @@ class PropertySubmissionResource extends Resource
     {
         $cur = app(SettingsService::class)->currency();
         return $schema->components([
-            Section::make('Landlord')->description('The landlord you name receives an approval request by e-mail/SMS. The property is added only if they approve.')->columns(['default' => 1, 'md' => 2])->schema([
-                Select::make('landlord_id')->label('Landlord (owner)')->required()->searchable()->preload()
+            Section::make('Landlord / owner')->description('A registered landlord gets an approval request by e-mail/SMS; otherwise the administrators review it. The property is added only if approved.')->columns(['default' => 1, 'md' => 2])->schema([
+                Select::make('landlord_id')->label('Landlord (owner) — registered account')->searchable()->preload()->live()
                     ->options(fn () => User::role('landlord')->where('status', 'active')->whereHas('landlordDetail', fn ($d) => $d->where('verification_status', VerificationStatus::Verified->value))->pluck('name', 'id'))
-                    ->helperText('Only verified landlords are listed.'),
+                    ->helperText('Optional. Pick the owner if they already have an account here.'),
+                TextInput::make('landlord_name')->label('Landlord (owner) name')->maxLength(160)->requiredWithout('landlord_id')
+                    ->helperText('Type the owner\'s name if they are not in the list. Administrators will then review your request.'),
+                TextInput::make('landlord_contact')->label('Landlord phone or email')->maxLength(190)->helperText('Optional, helps us reach the owner.'),
                 Select::make('relationship')->label('Your relationship to the property')->required()
                     ->options(['tenant' => 'I am a tenant there', 'agent' => 'I manage it for the owner', 'family' => 'Family member of the owner', 'other' => 'Other']),
             ]),
@@ -106,7 +109,7 @@ class PropertySubmissionResource extends Resource
             TextColumn::make('id')->label('#')->sortable(),
             TextColumn::make('name')->label('Property')->searchable()->wrap(),
             TextColumn::make('tenant.name')->label('Submitted by')->visible(fn () => ! Viewer::is('tenant')),
-            TextColumn::make('landlord.name')->label('Landlord')->visible(fn () => ! Viewer::is('landlord')),
+            TextColumn::make('landlord.name')->label('Landlord')->placeholder('—')->formatStateUsing(fn ($state, $record) => $state ?: $record->landlord_name.' (unregistered)')->visible(fn () => ! Viewer::is('landlord')),
             TextColumn::make('city'),
             TextColumn::make('status')->badge()->sortable(),
             TextColumn::make('decision_notes')->label("Landlord's message")->limit(40)->placeholder('—'),

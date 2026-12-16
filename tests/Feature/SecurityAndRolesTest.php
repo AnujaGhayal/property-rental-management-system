@@ -208,8 +208,8 @@ class SecurityAndRolesTest extends TestCase
         $app = app(\App\Services\RentalApplicationService::class)->submit($tenant, $unit, ['desired_start_date' => today()->addWeek()->toDateString(), 'duration_months' => 12, 'instalment_count' => 1, 'occupants_count' => 1]);
         $a = $this->pendingApproval($app, $landlord);
 
-        $this->actingAs($landlord)->get(route('approvals.show', $a))->assertOk()->assertSee('Send me a code')->assertSee('Submit decision');
-        $this->actingAs($tenant)->get(route('approvals.show', $a))->assertOk()->assertDontSee('Submit decision'); // requester sees status only
+        $this->actingAs($landlord)->get(route('approvals.show', $a))->assertOk()->assertSee('Send me a code')->assertSee('Decline');
+        $this->actingAs($tenant)->get(route('approvals.show', $a))->assertOk()->assertDontSee('Decline'); // requester sees status only
         $this->actingAs($this->makeUser(Role::Superadmin))->get(route('approvals.show', $a))->assertOk()->assertSee('Reason for intervening');
         $this->actingAs($stranger)->get(route('approvals.show', $a))->assertForbidden();
         $this->actingAs($this->makeUser(Role::Landlord))->get(route('approvals.show', $a))->assertForbidden();

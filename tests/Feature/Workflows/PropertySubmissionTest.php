@@ -110,7 +110,7 @@ class PropertySubmissionTest extends TestCase
         Livewire::actingAs($this->tenant)->test(CreatePropertySubmission::class)
             ->fillForm($this->data())->call('create')->assertHasNoFormErrors();
         $this->assertSame(1, PropertySubmission::count());
-        Livewire::actingAs($this->tenant)->test(CreatePropertySubmission::class)->fillForm([])->call('create')->assertHasFormErrors(['landlord_id', 'name', 'title_deed_number', 'annual_rent']);
+        Livewire::actingAs($this->tenant)->test(CreatePropertySubmission::class)->fillForm([])->call('create')->assertHasFormErrors(['landlord_name', 'name', 'title_deed_number', 'annual_rent']);
 
         $this->actingAs($this->landlord)->get('/portal/property-submissions/create')->assertForbidden();
         $this->actingAs($this->landlord)->get('/portal/property-submissions')->assertOk()->assertSee('Sunset Court');
@@ -126,5 +126,43 @@ class PropertySubmissionTest extends TestCase
         // the approval page renders the details for the landlord
         $a = $this->pendingApproval($s, $this->landlord);
         $this->actingAs($this->landlord)->get(route('approvals.show', $a))->assertOk()->assertSee('Sunset Court')->assertSee('TD-777');
+    }
+
+    public function test_owner_can_be_typed_by_name_and_admin_assigns_landlord_on_approval(): void
+    {
+        $s = app(PropertySubmissionService::class)->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => 'Mr Unregistered Owner']));
+        $this->assertNull($s->landlord_id);
+        $admin = User::role('admin')->first();
+        $a = $this->pendingApproval($s, $admin);
+        $this->expectException(ValidationException::class);
+        try { $this->decide($a, 'approved', null); } finally {
+            $this->assertSame(0, Property::count());
+        }
+    }
+
+    public function test_unlinked_submission_approved_with_landlord_assignment_notifies_tenant(): void
+    {
+        $s = app(PropertySubmissionService::class)->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => 'Mr Unregistered Owner']));
+        $a = $this->pendingApproval($s, User::role('admin')->first());
+        $this->decide($a, 'approved', null, ['landlord_id' => $this->landlord->id]);
+        $s->refresh();
+        $this->assertSame(RequestStatus::Accepted, $s->status);
+        $this->assertSame($this->landlord->id, $s->property->owner_id);
+        $this->assertDatabaseHas('notification_logs', ['user_id' => $this->tenant->id, 'status' => 'sent']);
+    }
+
+    public function test_owner_name_is_required_when_no_landlord_selected(): void
+    {
+        $this->expectException(ValidationException::class);
+        app(PropertySubmissionService::class)->submit($this->tenant, $this->data(['landlord_id' => null]));
+    }
+
+    public function test_dashboard_cards_visible_only_to_tenants_and_approval_page_has_accept_and_decline_buttons(): void
+    {
+        $s = app(PropertySubmissionService::class)->submit($this->tenant, $this->data());
+        $a = $this->pendingApproval($s, $this->landlord);
+        $this->actingAs($this->tenant)->get('/portal')->assertOk()->assertSee('Search for a property')->assertSee('Add a property');
+        $this->actingAs($this->landlord)->get('/portal')->assertOk()->assertDontSee('Search for a property');
+        $this->actingAs($this->landlord)->get(route('approvals.show', $a))->assertOk()->assertSee('✓ Accept', false)->assertSee('✕ Decline', false);
     }
 }

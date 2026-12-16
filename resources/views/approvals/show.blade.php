@@ -31,15 +31,13 @@
   <button class="btn" style="margin-top:6px;background:#334155" type="submit">Send me a code</button>
  </form>
 @endif
-<form method="POST" action="{{ route('approvals.decide',$approval) }}" onsubmit="return confirm('Submit this decision? It cannot be undone.')">@csrf
- <label>Your decision <small>(required)</small></label>
- <select name="decision" required>
-  <option value="">Choose…</option>
-  <option value="approved" @selected(old('decision')==='approved')>{{ $signing ? 'Sign the agreement' : 'Accept' }}</option>
-  <option value="rejected" @selected(old('decision')==='rejected')>{{ $signing ? 'Decline to sign' : 'Reject' }}</option>
-  <option value="info_requested" @selected(old('decision')==='info_requested')>Request additional information</option>
- </select>@error('decision')<div class="err">{{ $message }}</div>@enderror
- <label for="comment">Comment <small>(required for reject / more information)</small></label>
+<form method="POST" action="{{ route('approvals.decide',$approval) }}" id="decide">@csrf
+ <h3 style="margin:0 0 4px;font-size:16px">Your decision</h3>@error('decision')<div class="err">{{ $message }}</div>@enderror
+ @if(!empty($landlords))
+ <label for="ll">Assign the landlord account that owns this property <small>(required to accept)</small></label>
+ <select id="ll" name="landlord_id"><option value="">Choose…</option>@foreach($landlords as $id=>$nm)<option value="{{ $id }}" @selected(old('landlord_id')==$id)>{{ $nm }}</option>@endforeach</select>@error('landlord_id')<div class="err">{{ $message }}</div>@enderror
+@endif
+ <label for="comment">Message <small>(optional when accepting · required when declining or asking for information)</small></label>
  <textarea id="comment" name="comment" rows="3" style="width:100%;padding:12px;border:1px solid var(--b);border-radius:10px;font:inherit">{{ old('comment') }}</textarea>@error('comment')<div class="err">{{ $message }}</div>@enderror
  @if($signing)
   <label for="sn">Type your full name to sign <small>(must match: {{ auth()->user()->name }})</small></label>
@@ -56,7 +54,11 @@
   <p style="font-size:12px;color:var(--m)">You are acting on behalf of {{ $approval->approver->name }}. This will be recorded in the audit log.</p>
  @endif
  @error('approval')<div class="err">{{ $message }}</div>@enderror
- <button class="btn" type="submit">Submit decision</button>
+ <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
+  <button class="btn" type="submit" name="decision" value="approved" style="background:#16a34a;flex:1" onclick="return confirm('{{ $signing ? 'Sign this agreement' : 'Accept this request' }}? This cannot be undone.')">✓ {{ $signing ? 'Sign the agreement' : 'Accept' }}</button>
+  <button class="btn" type="submit" name="decision" value="rejected" style="background:#dc2626;flex:1" onclick="return confirm('{{ $signing ? 'Decline to sign' : 'Decline this request' }}? Your message will be sent to the requester.')">✕ {{ $signing ? 'Decline to sign' : 'Decline' }}</button>
+ </div>
+ <button class="btn link" type="submit" name="decision" value="info_requested" style="margin-top:8px">Request more information instead</button>
 </form>
 @elseif($pending)
 <p style="font-size:14px;color:var(--m)">Only {{ $approval->approver->name }} can decide this request.</p>
