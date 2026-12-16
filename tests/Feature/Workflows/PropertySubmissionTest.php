@@ -187,4 +187,13 @@ class PropertySubmissionTest extends TestCase
         $this->assertTrue(app(PropertySubmissionService::class)->resendInvite($s, $this->tenant));
         \Illuminate\Support\Facades\Mail::assertSent(\App\Mail\NotificationMail::class);
     }
+
+    public function test_typed_email_of_an_existing_but_not_yet_verified_landlord_routes_to_that_landlord(): void
+    {
+        $pending = $this->makeUser(Role::Landlord, ['email' => 'pending.owner@example.test']);
+        $pending->landlordDetail->update(['verification_status' => VerificationStatus::Pending]);
+        $s = app(PropertySubmissionService::class)->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => 'Anyone', 'landlord_contact' => 'pending.owner@example.test']));
+        $this->assertSame($pending->id, $s->landlord_id);
+        $this->assertSame($pending->id, $this->pendingApproval($s)->approver_id);
+    }
 }
