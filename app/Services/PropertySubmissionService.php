@@ -76,13 +76,28 @@ class PropertySubmissionService
     }
 
     /** E-mail an unregistered owner an invitation to register (as landlord) and review the submission. */
-    public function invite(PropertySubmission $s): void
+    public function invite(PropertySubmission $s): bool
     {
-        \Illuminate\Support\Facades\Mail::to($s->landlord_contact)->send(new \App\Mail\NotificationMail(
-            'Please approve a property listing',
-            "{$s->tenant->name} wants to add the property “{$s->name}” (unit {$s->unit_number}, AED ".number_format((float) $s->annual_rent, 2)." / year) under your name.\n\nCreate your landlord account with THIS email address ({$s->landlord_contact}) and you will be asked to accept or decline it. Nothing is added unless you accept.",
-            url('/register?type=landlord&email='.urlencode($s->landlord_contact)), 'Register & review'));
-        \App\Support\Audit::log('property_submission.owner_invited', $s, null, ['email' => $s->landlord_contact]);
+        try {
+            \Illuminate\Support\Facades\Mail::to($s->landlord_contact)->send(new \App\Mail\NotificationMail(
+                'Please approve a property listing',
+                "{$s->tenant->name} wants to add the property “{$s->name}” (unit {$s->unit_number}, AED ".number_format((float) $s->annual_rent, 2)." / year) under your name.\n\nCreate your landlord account with THIS email address ({$s->landlord_contact}) and you will be asked to accept or decline it. Nothing is added unless you accept.",
+                url('/register?type=landlord&email='.urlencode($s->landlord_contact)), 'Register & review'));
+            \App\Support\Audit::log('property_submission.owner_invited', $s, null, ['email' => $s->landlord_contact]);
+            return true;
+        } catch (\Throwable $e) {
+            // A mail outage must never lose the tenant's submission: record it and let them resend.
+            \App\Support\Audit::log('property_submission.owner_invite_failed', $s, null, ['email' => $s->landlord_contact, 'error' => substr($e->getMessage(), 0, 200)]);
+            $this->notifier->notify($s->tenant, 'property_submission_invite_failed', 'Invitation not delivered', "We could not email {$s->landlord_contact} about “{$s->name}”. Open the submission and choose “Resend invitation”.");
+            return false;
+        }
+    }
+
+    /** Tenant re-sends the invitation while the owner still has not registered. */
+    public function resendInvite(PropertySubmission $s, User $actor): bool
+    {
+        if ($actor->id !== $s->tenant_id || $s->landlord_id || $s->status !== RequestStatus::Submitted) throw ValidationException::withMessages(['invite' => 'This invitation cannot be resent.']);
+        return $this->invite($s);
     }
 
     /** After a landlord verifies their email at registration: attach the submissions waiting for them and request approval. */

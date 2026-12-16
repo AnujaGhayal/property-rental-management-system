@@ -175,4 +175,16 @@ class PropertySubmissionTest extends TestCase
         $this->expectException(ValidationException::class);
         $svc->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => 'Owner One', 'landlord_contact' => 'ONE@example.test']));
     }
+
+    public function test_mail_outage_does_not_lose_the_submission_and_invitation_can_be_resent(): void
+    {
+        config(['mail.default' => 'smtp', 'mail.mailers.smtp.host' => '127.0.0.1', 'mail.mailers.smtp.port' => 1]); // nothing listens: connection refused
+        $s = app(PropertySubmissionService::class)->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => 'Owner X', 'landlord_contact' => 'x@example.test']));
+        $this->assertDatabaseHas('property_submissions', ['id' => $s->id]);
+        $this->assertDatabaseHas('notification_logs', ['user_id' => $this->tenant->id, 'type' => 'property_submission_invite_failed']);
+        config(['mail.default' => 'array']); \Illuminate\Support\Facades\Mail::purge();
+        \Illuminate\Support\Facades\Mail::fake();
+        $this->assertTrue(app(PropertySubmissionService::class)->resendInvite($s, $this->tenant));
+        \Illuminate\Support\Facades\Mail::assertSent(\App\Mail\NotificationMail::class);
+    }
 }

@@ -21,6 +21,7 @@ class PropertySubmission extends Model
             'type' => PropertyType::class, 'furnishing' => Furnishing::class, 'status' => RequestStatus::class];
     }
     public function tenant() { return $this->belongsTo(User::class, 'tenant_id'); }
+    public function decider() { return $this->belongsTo(User::class, 'decided_by'); }
     public function landlord() { return $this->belongsTo(User::class, 'landlord_id'); }
     public function property() { return $this->belongsTo(Property::class); }
     public function approvals() { return $this->morphMany(ApprovalRequest::class, 'subject'); }
