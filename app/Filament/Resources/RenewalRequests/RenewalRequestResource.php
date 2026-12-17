@@ -50,7 +50,7 @@ class RenewalRequestResource extends Resource
     protected static ?string $modelLabel = 'renewal request';
     protected static ?int $navigationSort = 3;
 
-    public static function canCreate(): bool { return Viewer::is('tenant'); }
+    public static function canCreate(): bool { return \App\Filament\Support\OnBehalf::canCreate('renewals.manage'); }
     public static function canEdit($record): bool { return false; }
     public static function canDelete($record): bool { return false; }
 
@@ -88,7 +88,7 @@ class RenewalRequestResource extends Resource
 
     private static function rentalOf(Get $get): ?Rental
     {
-        return $get('rental_id') ? Rental::with(['unit.property', 'unit.building'])->where('tenant_id', auth()->id())->find($get('rental_id')) : null;
+        return $get('rental_id') ? Rental::with(['unit.property', 'unit.building'])->where('tenant_id', \App\Filament\Support\OnBehalf::tenantId($get))->find($get('rental_id')) : null;
     }
 
     private static function monthsBetween($start, $end): int
@@ -101,11 +101,12 @@ class RenewalRequestResource extends Resource
         $durations = collect([6, 12, 18, 24, 36])->mapWithKeys(fn ($m) => [$m => "$m months"])->all();
         return $schema->components([
             Section::make('Current rental')->schema([
+                \App\Filament\Support\OnBehalf::tenantSelect(),
                 Select::make('rental_id')->label('Rental to renew')->required()->live()
-                    ->options(fn () => static::eligibleRentals(auth()->user())->mapWithKeys(fn (Rental $r) => [$r->id => $r->unit->full_label.' (ends '.$r->end_date->format('d M Y').')'])->all())
+                    ->options(fn (Get $get) => ($tid = \App\Filament\Support\OnBehalf::tenantId($get)) ? static::eligibleRentals(\App\Models\User::findOrFail($tid))->mapWithKeys(fn (Rental $r) => [$r->id => $r->unit->full_label.' (ends '.$r->end_date->format('d M Y').')'])->all() : [])
                     ->helperText(fn () => 'Only active rentals ending within '.app(SettingsService::class)->int('renewal_window_days').' days, with no renewal in progress, can be renewed.')
-                    ->afterStateUpdated(function ($state, Set $set) {
-                        $r = Rental::where('tenant_id', auth()->id())->find($state);
+                    ->afterStateUpdated(function ($state, Get $get, Set $set) {
+                        $r = Rental::where('tenant_id', \App\Filament\Support\OnBehalf::tenantId($get))->find($state);
                         if (! $r) return;
                         $set('proposed_start_date', $r->end_date->copy()->addDay()->toDateString());
                         $set('duration_months', 12);

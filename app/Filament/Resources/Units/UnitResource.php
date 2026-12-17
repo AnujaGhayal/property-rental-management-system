@@ -4,7 +4,6 @@ namespace App\Filament\Resources\Units;
 
 use App\Enums\Furnishing;
 use App\Enums\UnitStatus;
-use App\Filament\RelationManagers\AttachmentsRelationManager;
 use App\Filament\RelationManagers\AuditHistoryRelationManager;
 use App\Filament\Resources\Units\Pages\CreateUnit;
 use App\Filament\Resources\Units\Pages\EditUnit;
@@ -103,11 +102,6 @@ class UnitResource extends Resource
                     ->disabled(fn (?Unit $record) => $record && in_array($record->status, [UnitStatus::Reserved, UnitStatus::Occupied], true))
                     ->helperText('Reserved and occupied are set automatically by applications and rentals. You can toggle between available and unavailable.'),
             ]),
-            Section::make('Photos')->schema([
-                FileUpload::make('images')->label('Add photos')->image()->multiple()->maxFiles(12)
-                    ->disk('private')->visibility('private')->directory('units')->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])->maxSize(10240)
-                    ->helperText('JPG, PNG or WebP up to 10 MB each. Existing images are managed in the “Images & documents” tab.'),
-            ]),
         ]);
     }
 
@@ -135,7 +129,7 @@ class UnitResource extends Resource
 
     public static function getRelations(): array
     {
-        return [AttachmentsRelationManager::class, AuditHistoryRelationManager::class];
+        return [AuditHistoryRelationManager::class];
     }
 
     public static function getPages(): array

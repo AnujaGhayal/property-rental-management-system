@@ -93,9 +93,9 @@ class PortalAccessTest extends TestCase
             '/portal/notifications' => [$this->super, $this->admin, $this->l1, $this->t1],
             '/portal/my-profile' => [$this->super, $this->admin, $this->l1, $this->t1],
             '/portal/search-properties' => [$this->t1],
-            '/portal/rental-applications/create' => [$this->t1],
-            '/portal/renewal-requests/create' => [$this->t1],
-            '/portal/mid-term-requests/create' => [$this->t1],
+            '/portal/rental-applications/create' => [$this->super, $this->admin, $this->t1],  // staff may raise it on behalf of a tenant
+            '/portal/renewal-requests/create' => [$this->super, $this->admin, $this->t1],  // staff may raise it on behalf of a tenant
+            '/portal/mid-term-requests/create' => [$this->super, $this->admin, $this->t1],  // staff may raise it on behalf of a tenant
         ];
         foreach ($routes as $url => $allowed) {
             foreach ([$this->super, $this->admin, $this->l1, $this->t1] as $u) {

@@ -51,7 +51,7 @@ class MidTermRequestResource extends Resource
 
     public const RELATIONSHIPS = ['spouse' => 'Spouse', 'child' => 'Child', 'parent' => 'Parent', 'sibling' => 'Sibling', 'relative' => 'Other relative', 'friend' => 'Friend', 'colleague' => 'Colleague', 'other' => 'Other'];
 
-    public static function canCreate(): bool { return Viewer::is('tenant'); }
+    public static function canCreate(): bool { return \App\Filament\Support\OnBehalf::canCreate('midterm-requests.manage'); }
     public static function canEdit($record): bool { return false; }
     public static function canDelete($record): bool { return false; }
 
@@ -77,15 +77,15 @@ class MidTermRequestResource extends Resource
     }
 
     /** Own ACTIVE, non-expired rentals. */
-    public static function eligibleRentals()
+    public static function eligibleRentals(?int $tenantId = null)
     {
-        return Rental::with(['unit.property', 'unit.building'])->where('tenant_id', auth()->id())->where('status', RentalStatus::Active->value)
+        return Rental::with(['unit.property', 'unit.building'])->where('tenant_id', $tenantId ?? auth()->id())->where('status', RentalStatus::Active->value)
             ->whereDate('end_date', '>=', today())->get();
     }
 
     private static function rentalOf(Get $get): ?Rental
     {
-        return $get('rental_id') ? Rental::with('unit')->where('tenant_id', auth()->id())->find($get('rental_id')) : null;
+        return $get('rental_id') ? Rental::with('unit')->where('tenant_id', \App\Filament\Support\OnBehalf::tenantId($get))->find($get('rental_id')) : null;
     }
 
     public static function form(Schema $schema): Schema
@@ -95,8 +95,9 @@ class MidTermRequestResource extends Resource
 
         return $schema->components([
             Section::make('Request')->columns(['default' => 1, 'md' => 2])->schema([
+                \App\Filament\Support\OnBehalf::tenantSelect()->columnSpanFull(),
                 Select::make('rental_id')->label('Rental')->required()->live()
-                    ->options(fn () => static::eligibleRentals()->mapWithKeys(fn (Rental $r) => [$r->id => $r->unit->full_label.' (until '.$r->end_date->format('d M Y').')'])->all())
+                    ->options(fn (Get $get) => ($tid = \App\Filament\Support\OnBehalf::tenantId($get)) ? static::eligibleRentals($tid)->mapWithKeys(fn (Rental $r) => [$r->id => $r->unit->full_label.' (until '.$r->end_date->format('d M Y').')'])->all() : [])
                     ->helperText('Only your active rentals that have not expired are listed. Expired rentals need a renewal or a new application.')
                     ->afterStateUpdated(fn (Set $set) => $set('payload', []))
                     ->validationMessages(['required' => 'Choose the rental this request is about.']),

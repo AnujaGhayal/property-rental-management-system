@@ -37,7 +37,13 @@ class PortalPanelProvider extends PanelProvider
             ->navigationGroups(['Approvals', 'Properties', 'Rentals', 'Payments', 'People', 'Administration', 'Reports', 'Account'])
             ->userMenuItems([
                 \Filament\Actions\Action::make('my-profile')->label('My profile')->icon('heroicon-o-user-circle')->url(fn () => \App\Filament\Pages\MyProfile::getUrl()),
+                // one entry per OTHER role this person holds (e.g. a landlord who also rents)
+                ...array_map(fn (\App\Enums\Role $r) => \Filament\Actions\Action::make('switch-'.$r->value)->label('Switch to '.$r->getLabel())->icon('heroicon-o-arrows-right-left')
+                    ->visible(fn () => (bool) auth()->user()?->holdsRole($r) && auth()->user()->primaryRole() !== $r)
+                    ->url(fn () => route('role.switch', $r->value))->postToUrl(), \App\Enums\Role::cases()),
             ])
+            ->renderHook(\Filament\View\PanelsRenderHook::USER_MENU_BEFORE, fn () => auth()->check() ? view('filament.notification-bell', ['count' => \App\Filament\Resources\NotificationLogs\NotificationLogResource::unreadCount(), 'url' => \App\Filament\Resources\NotificationLogs\NotificationLogResource::getUrl()]) : '')
+            ->renderHook(\Filament\View\PanelsRenderHook::USER_MENU_PROFILE_AFTER, fn () => auth()->user() ? view('filament.user-menu-identity', ['user' => auth()->user()]) : '')
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\Filament\Widgets')

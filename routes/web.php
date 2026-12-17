@@ -26,6 +26,8 @@ Route::middleware('guest')->group(function () {
 Route::post('/logout', [OtpAuthController::class, 'logout'])->middleware('auth')->name('logout');
 
 Route::middleware('auth')->group(function () {
+    Route::post('/switch-role/{role}', \App\Http\Controllers\RoleSwitchController::class)->name('role.switch');
+
     // secure approval flow (login + OTP step-up required before any decision)
     Route::get('/approvals/t/{token}', [ApprovalController::class, 'byToken'])->name('approvals.token');
     Route::get('/approvals/{approval}', [ApprovalController::class, 'show'])->name('approvals.show');

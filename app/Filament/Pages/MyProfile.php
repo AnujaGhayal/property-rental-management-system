@@ -78,6 +78,28 @@ class MyProfile extends Page
     protected function getHeaderActions(): array
     {
         return [
+            ...array_map(fn (\App\Enums\Role $role) => Action::make('add_role_'.$role->value)
+                ->label($role === \App\Enums\Role::Landlord ? 'Also use this account as a landlord' : 'Also use this account as a tenant')
+                ->icon('heroicon-o-user-plus')->color('gray')
+                ->visible(function () use ($role) {
+                    $u = auth()->user();
+                    // tenants and landlords can add the other role themselves; staff roles are only ever granted by a Superadmin
+                    return $u && ! $u->holdsRole($role) && ! $u->holdsRole(\App\Enums\Role::Admin) && ! $u->holdsRole(\App\Enums\Role::Superadmin);
+                })
+                ->requiresConfirmation()->modalHeading('Add the '.$role->getLabel().' role to your account?')
+                ->modalDescription($role === \App\Enums\Role::Landlord
+                    ? 'You keep the same sign-in. You will choose Tenant or Landlord when you sign in, or switch from your account menu. A landlord profile must be verified by the administrators before you can list properties.'
+                    : 'You keep the same sign-in. You will choose Tenant or Landlord when you sign in, or switch from your account menu.')
+                ->action(function () use ($role) {
+                    $u = auth()->user();
+                    abort_unless($u && ! $u->holdsRole($role) && ! $u->isStaff(), 403);
+                    DB::transaction(function () use ($u, $role) {
+                        $u->assignRole($role->value);
+                        $role === \App\Enums\Role::Landlord ? $u->landlordDetail()->firstOrCreate([]) : $u->tenantDetail()->firstOrCreate([], ['household_size' => 1]);
+                        \App\Support\Audit::log('user.role_added', $u, null, ['role' => $role->value], 'Self-service', $u);
+                    });
+                    Notification::make()->success()->title($role->getLabel().' role added')->body('Use “Switch to '.$role->getLabel().'” in your account menu (top right) to start using it.')->send();
+                }), [\App\Enums\Role::Landlord, \App\Enums\Role::Tenant]),
             Action::make('submit_verification')->label('Submit for verification')->icon('heroicon-o-shield-check')->color('success')
                 ->visible(function () {
                     $u = auth()->user();

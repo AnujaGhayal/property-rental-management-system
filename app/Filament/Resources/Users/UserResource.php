@@ -84,13 +84,14 @@ class UserResource extends Resource
         if ($u?->isSuperadmin()) return $q;
         $roles = static::allowedRoles($u);
 
-        return $roles ? $q->whereHas('roles', fn ($r) => $r->whereIn('name', $roles)) : $q->whereRaw('1 = 0');
+        // Admins never see accounts that hold a staff role (even if the same person is also a tenant or landlord)
+        return $roles ? $q->whereHas('roles', fn ($r) => $r->whereIn('name', $roles))->whereDoesntHave('roles', fn ($r) => $r->whereIn('name', [Role::Admin->value, Role::Superadmin->value])) : $q->whereRaw('1 = 0');
     }
 
     public static function form(Schema $schema): Schema
     {
-        $isLandlord = fn (Get $get) => $get('role') === Role::Landlord->value;
-        $isTenant = fn (Get $get) => $get('role') === Role::Tenant->value;
+        $isLandlord = fn (Get $get) => in_array(Role::Landlord->value, (array) $get('roles'), true);
+        $isTenant = fn (Get $get) => in_array(Role::Tenant->value, (array) $get('roles'), true);
         $phoneRule = fn () => function (string $attribute, $value, \Closure $fail) {
             if (filled($value) && ! OtpService::isValidPhone(preg_replace('/[\s\-()]/', '', (string) $value))) {
                 $fail('Enter the number in international format with the country code, e.g. +971501234567.');
@@ -100,10 +101,10 @@ class UserResource extends Resource
         return $schema->components([
             Section::make('Account')->columns(['default' => 1, 'md' => 2])->schema([
                 TextInput::make('name')->required()->maxLength(255),
-                Select::make('role')->label('Role')->required()->native(false)->live()
+                Select::make('roles')->label('Roles')->required()->multiple()->native(false)->live()
                     ->options(fn () => static::roleOptions())
-                    ->disabled(fn (?User $record) => $record && ($record->is(auth()->user()) || ! in_array($record->primaryRole()?->value, static::allowedRoles(), true)))
-                    ->helperText('Admins can only create Landlord and Tenant accounts; only the Superadmin can create Admin accounts.'),
+                    ->disabled(fn (?User $record) => $record && ($record->is(auth()->user()) || array_diff(array_map(fn ($r) => $r->value, $record->heldRoles()), static::allowedRoles()) !== []))
+                    ->helperText('One person can hold several roles (e.g. Tenant and Landlord) and picks which one to use when signing in. Admins can only manage Landlord and Tenant roles; only the Superadmin can create Admin accounts.'),
                 TextInput::make('email')->email()->maxLength(255)->requiredWithout('phone')
                     ->unique('users', 'email', ignoreRecord: true)->dehydrateStateUsing(fn ($state) => filled($state) ? mb_strtolower(trim($state)) : null),
                 TextInput::make('phone')->label('Phone (with country code)')->tel()->placeholder('+971501234567')->maxLength(32)->requiredWithout('email')
@@ -180,7 +181,7 @@ class UserResource extends Resource
         return $schema->components([
             Section::make('Account')->columns(['default' => 1, 'md' => 3])->schema([
                 TextEntry::make('name'),
-                TextEntry::make('role')->state(fn (User $r) => $r->primaryRole()?->getLabel())->badge()->color(fn (User $r) => $r->primaryRole()?->getColor()),
+                TextEntry::make('roles_held')->label('Roles')->state(fn (User $r) => array_map(fn ($x) => $x->getLabel(), $r->heldRoles()))->badge(),
                 TextEntry::make('status')->badge()->color(fn ($state) => $state === 'active' ? 'success' : 'danger')->formatStateUsing(fn ($state) => ucfirst($state)),
                 TextEntry::make('email')->placeholder('—'),
                 TextEntry::make('phone')->placeholder('—'),
@@ -202,7 +203,7 @@ class UserResource extends Resource
                 TextEntry::make('profile.emergency_contact_name')->label('Emergency contact')->placeholder('—'),
                 TextEntry::make('profile.emergency_contact_phone')->label('Emergency phone')->placeholder('—'),
             ]),
-            Section::make('Landlord details')->columns(['default' => 1, 'md' => 3])->visible(fn (User $r) => $r->landlordDetail !== null && $r->isLandlord())->schema([
+            Section::make('Landlord details')->columns(['default' => 1, 'md' => 3])->visible(fn (User $r) => $r->landlordDetail !== null && $r->holdsRole(Role::Landlord))->schema([
                 TextEntry::make('landlordDetail.verification_status')->label('Verification')->badge(),
                 TextEntry::make('landlordDetail.ownership_type')->label('Ownership')->formatStateUsing(fn ($state) => ucfirst((string) $state)),
                 TextEntry::make('landlordDetail.company_name')->label('Company')->placeholder('—'),
@@ -216,7 +217,7 @@ class UserResource extends Resource
                 TextEntry::make('landlordDetail.verification_notes')->label('Verification note')->placeholder('—')->columnSpanFull(),
                 TextEntry::make('docs')->label('Documents')->state(fn (User $r) => ToolsKit::attachmentLinks($r->landlordDetail->attachments))->html()->columnSpanFull(),
             ]),
-            Section::make('Tenant details')->columns(['default' => 1, 'md' => 3])->visible(fn (User $r) => $r->tenantDetail !== null && $r->isTenant())->schema([
+            Section::make('Tenant details')->columns(['default' => 1, 'md' => 3])->visible(fn (User $r) => $r->tenantDetail !== null && $r->holdsRole(Role::Tenant))->schema([
                 TextEntry::make('tenantDetail.occupation')->label('Occupation')->placeholder('—'),
                 TextEntry::make('tenantDetail.employer')->label('Employer')->placeholder('—'),
                 TextEntry::make('tenantDetail.monthly_income')->label('Monthly income')->formatStateUsing(fn ($state) => $state === null ? null : ToolsKit::money($state))->placeholder('—'),
@@ -236,7 +237,7 @@ class UserResource extends Resource
                 TextColumn::make('name')->searchable()->sortable(),
                 TextColumn::make('email')->searchable()->placeholder('—'),
                 TextColumn::make('phone')->searchable()->placeholder('—')->toggleable(),
-                TextColumn::make('role')->state(fn (User $r) => $r->primaryRole()?->getLabel())->badge()->color(fn (User $r) => $r->primaryRole()?->getColor()),
+                TextColumn::make('roles_held')->label('Roles')->state(fn (User $r) => array_map(fn ($x) => $x->getLabel(), $r->heldRoles()))->badge(),
                 TextColumn::make('status')->badge()->color(fn ($state) => $state === 'active' ? 'success' : 'danger')->formatStateUsing(fn ($state) => ucfirst($state))->sortable(),
                 TextColumn::make('landlordDetail.verification_status')->label('Landlord verification')->badge()->placeholder('—'),
                 TextColumn::make('created_at')->label('Joined')->date('d M Y')->sortable()->toggleable(isToggledHiddenByDefault: true),

@@ -66,14 +66,16 @@ class OtpAuthController extends Controller
         // The account's real role always decides access; the picker only makes the sign-in page clear and catches mix-ups.
         $as = $request->session()->get('otp.login_as');
         if ($as && ! $this->matchesLoginRole($user, $as)) {
-            $actual = $user->isSuperadmin() ? 'Superadmin' : ($user->isAdmin() ? 'Admin' : ($user->isLandlord() ? 'Landlord' : 'Tenant'));
+            $held = array_map(fn ($r) => $r->getLabel(), $user->heldRoles());
             $request->session()->forget(['otp.login', 'otp.login_as']);
-            return redirect()->route('login')->withInput(['identifier' => $user->email ?? $id])
-                ->withErrors(['identifier' => "That is {$this->article($actual)} {$actual} account, not {$this->loginRoleLabel($as)}. Please choose “{$actual}” and sign in again."]);
+            $msg = count($held) === 1
+                ? "That is {$this->article($held[0])} {$held[0]} account, not {$this->loginRoleLabel($as)}. Please choose “{$held[0]}” and sign in again."
+                : 'That account does not have the '.$this->loginRoleLabel($as).' role. Its roles are: '.implode(', ', $held).'. Please choose one of them and sign in again.';
+            return redirect()->route('login')->withInput(['identifier' => $user->email ?? $id])->withErrors(['identifier' => $msg]);
         }
         $this->markVerified($user, $record->channel);
         $request->session()->forget('otp.login_as');
-        return $this->loginAndRedirect($request, $user);
+        return $this->loginAndRedirect($request, $user, $as);
     }
 
     public function resendLogin(Request $request): RedirectResponse
@@ -214,10 +216,12 @@ class OtpAuthController extends Controller
         $user->forceFill($channel === 'email' ? ['email_verified_at' => $user->email_verified_at ?? now()] : ['phone_verified_at' => $user->phone_verified_at ?? now()])->save();
     }
 
-    private function loginAndRedirect(Request $request, User $user): RedirectResponse
+    private function loginAndRedirect(Request $request, User $user, ?string $as = null): RedirectResponse
     {
         Auth::guard('web')->login($user);
         $request->session()->regenerate(); // prevents session fixation
+        // a person with several roles acts as the one they chose on the sign-in page (default: their highest role)
+        $request->session()->put('active_role', ($as && $user->hasRole($as) ? Role::from($as) : $user->heldRoles()[0] ?? null)?->value);
         $request->session()->forget(['otp.login']);
         $user->forceFill(['last_login_at' => now()])->save();
         Audit::log('user.login', $user, null, null, null, $user);

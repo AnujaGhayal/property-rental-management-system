@@ -27,15 +27,17 @@ class CreateRentalApplication extends CreateRecord
         }
     }
 
-    public function getTitle(): string { return 'Apply for a unit'; }
+    public function getTitle(): string { return \App\Filament\Support\OnBehalf::staff() ? 'New Rental application for a tenant' : 'Apply for a unit'; }
 
     protected function handleRecordCreation(array $data): Model
     {
-        unset($data['unit_id']);
+        $tenant = \App\Filament\Support\OnBehalf::resolveTenant($data, 'applications.manage');
+        unset($data['unit_id'], $data['tenant_id']);
         $unitId = (int) $this->data['unit_id'];
 
         try {
-            $app = app(RentalApplicationService::class)->submit(auth()->user(), $unitId, $data);
+            $app = app(RentalApplicationService::class)->submit($tenant, $unitId, $data);
+            \App\Filament\Support\OnBehalf::audit('rental_application.created_on_behalf', $app, $tenant);
         } catch (ValidationException $e) {
             $map = ['unit' => 'data.unit_id'];
             $errors = collect($e->errors())->mapWithKeys(fn ($m, $k) => [$map[$k] ?? 'data.'.$k => $m])->all();

@@ -50,7 +50,7 @@ class UserResourceATest extends TestCase
 
     private function newUserData(string $role, array $over = []): array
     {
-        return array_merge(['name' => 'New Person', 'email' => 'new@t.test', 'phone' => '+971 50 123 4567', 'role' => $role, 'status' => 'active', 'notification_preference' => 'email',
+        return array_merge(['name' => 'New Person', 'email' => 'new@t.test', 'phone' => '+971 50 123 4567', 'roles' => [$role], 'status' => 'active', 'notification_preference' => 'email',
             'email_verified' => true, 'phone_verified' => false], $over);
     }
 
@@ -89,7 +89,7 @@ class UserResourceATest extends TestCase
         $this->actingAs($this->admin);
         foreach (['admin', 'superadmin'] as $role) {
             Livewire::test(CreateUser::class)->fillForm($this->newUserData('tenant'))
-                ->set('data.role', $role)->call('create')->assertHasErrors(['data.role']);
+                ->set('data.roles', [$role])->call('create')->assertHasErrors(['data.roles.0']);
             $this->assertNull(User::where('email', 'new@t.test')->first());
         }
     }
@@ -112,7 +112,7 @@ class UserResourceATest extends TestCase
     public function test_admin_cannot_change_a_landlord_into_an_admin_nor_edit_own_role(): void
     {
         $this->actingAs($this->admin);
-        Livewire::test(EditUser::class, ['record' => $this->landlord->id])->set('data.role', 'admin')->call('save')->assertHasErrors(['data.role']);
+        Livewire::test(EditUser::class, ['record' => $this->landlord->id])->set('data.roles', ['admin'])->call('save')->assertHasErrors(['data.roles.0']);
         $this->assertTrue($this->landlord->fresh()->isLandlord());
         $this->assertFalse($this->landlord->fresh()->isAdmin());
     }
@@ -121,7 +121,7 @@ class UserResourceATest extends TestCase
     {
         $this->actingAs($this->admin);
         Livewire::test(EditUser::class, ['record' => $this->tenant->id])
-            ->assertFormSet(['name' => 'Tariq Tenant', 'role' => 'tenant', 'email_verified' => true])
+            ->assertFormSet(['name' => 'Tariq Tenant', 'roles' => ['tenant'], 'email_verified' => true])
             ->fillForm(['name' => 'Tariq T.', 'profile' => ['city' => 'Sharjah', 'emergency_contact_phone' => '+971501112222']])
             ->call('save')->assertHasNoFormErrors();
         $this->assertSame('Tariq T.', $this->tenant->fresh()->name);

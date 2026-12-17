@@ -5,7 +5,6 @@ namespace App\Filament\Resources\Properties;
 use App\Enums\PropertyStatus;
 use App\Enums\PropertyType;
 use App\Enums\Role;
-use App\Filament\RelationManagers\AttachmentsRelationManager;
 use App\Filament\RelationManagers\AuditHistoryRelationManager;
 use App\Filament\Resources\Properties\Pages\CreateProperty;
 use App\Filament\Resources\Properties\Pages\EditProperty;
@@ -172,7 +171,6 @@ class PropertyResource extends Resource
             BuildingsRelationManager::class,
             UnitsRelationManager::class,
             OwnershipsRelationManager::class,
-            AttachmentsRelationManager::class,
             AuditHistoryRelationManager::class,
         ];
     }

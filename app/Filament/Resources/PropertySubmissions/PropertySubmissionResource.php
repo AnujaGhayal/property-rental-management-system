@@ -35,6 +35,7 @@ class PropertySubmissionResource extends Resource
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBuildingOffice2;
     protected static string|\UnitEnum|null $navigationGroup = 'Properties';
     protected static ?string $modelLabel = 'property submission';
+    protected static ?string $navigationLabel = 'Tenant-suggested properties';
     protected static ?int $navigationSort = 5;
 
     public static function getNavigationLabel(): string { return Viewer::is('tenant') ? 'Add a property' : 'Property submissions'; }

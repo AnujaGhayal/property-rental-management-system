@@ -21,6 +21,8 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         // Superadmin has full access — except "decide": nobody may decide an approval on behalf of the approver without a reason (service-enforced).
+        \Filament\Resources\Pages\CreateRecord::disableCreateAnother(); // one "Create" button only
+
         Gate::before(function ($user, $ability, $args = []) {
             if (! $user->isSuperadmin() || $ability === 'decide') return null;
             // even the Superadmin cannot delete their own account

@@ -43,8 +43,9 @@ class PropertySubmissionService
                     ->when($name !== '', fn ($w) => $w->orWhereRaw('LOWER(name) = ?', [mb_strtolower($name)])))->get();
             if ($matches->count() === 1) { $landlord = $matches->first(); $d['landlord_id'] = $landlord->id; }
         }
+        if ($landlord && $landlord->is($tenant)) throw ValidationException::withMessages(['landlord_id' => 'You cannot name yourself as the owner — add your own property from the landlord side of your account.']);
         // Only an explicit dropdown pick must be a verified landlord; an owner recognised by e-mail just needs an active landlord account.
-        if ($picked && (! $landlord || ! $landlord->isLandlord() || $landlord->landlordDetail?->verification_status !== VerificationStatus::Verified || $landlord->status !== 'active')) {
+        if ($picked && (! $landlord || ! $landlord->holdsRole(\App\Enums\Role::Landlord) || $landlord->landlordDetail?->verification_status !== VerificationStatus::Verified || $landlord->status !== 'active')) {
             throw ValidationException::withMessages(['landlord_id' => 'That landlord is not available. Clear the selection and type the owner\'s name instead.']);
         }
         if (! $landlord) {
@@ -121,7 +122,7 @@ class PropertySubmissionService
     {
         if ($decision === 'approved' && ! $s->landlord_id) {
             $l = User::find($extra['landlord_id'] ?? 0);
-            if (! $l || ! $l->isLandlord()) throw ValidationException::withMessages(['landlord_id' => 'Choose the landlord account that owns this property.']);
+            if (! $l || ! $l->holdsRole(\App\Enums\Role::Landlord)) throw ValidationException::withMessages(['landlord_id' => 'Choose the landlord account that owns this property.']);
             $s->update(['landlord_id' => $l->id]);
             $s->setRelation('landlord', $l);
         }

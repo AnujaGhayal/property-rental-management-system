@@ -38,7 +38,7 @@ class User extends Authenticatable implements FilamentUser, HasName
 
     public function canAccessPanel(Panel $panel): bool
     {
-        return $this->status === 'active' && $this->isVerified() && $this->primaryRole() !== null;
+        return $this->status === 'active' && $this->isVerified() && $this->heldRoles() !== [];
     }
 
     public function isVerified(): bool
@@ -46,19 +46,46 @@ class User extends Authenticatable implements FilamentUser, HasName
         return $this->email_verified_at !== null || $this->phone_verified_at !== null;
     }
 
-    public function primaryRole(): ?Role
+    /** Every role this account holds, highest first. */
+    public function heldRoles(): array
     {
-        foreach ([Role::Superadmin, Role::Admin, Role::Landlord, Role::Tenant] as $r) {
-            if ($this->hasRole($r->value)) return $r;
-        }
-        return null;
+        return array_values(array_filter([Role::Superadmin, Role::Admin, Role::Landlord, Role::Tenant], fn (Role $r) => $this->hasRole($r->value)));
     }
 
-    public function isSuperadmin(): bool { return $this->hasRole(Role::Superadmin->value); }
-    public function isAdmin(): bool { return $this->hasRole(Role::Admin->value); }
+    /**
+     * The role the signed-in user is currently acting as (chosen at sign-in or via the role switcher).
+     * Only meaningful for the authenticated user themselves; for anyone else, or outside a web session, null = no restriction.
+     */
+    public function activeRole(): ?Role
+    {
+        if (! app()->bound('request') || ! request()->hasSession() || (int) auth()->id() !== (int) $this->getKey()) return null;
+        $r = Role::tryFrom((string) request()->session()->get('active_role'));
+
+        return $r && $this->hasRole($r->value) ? $r : null;
+    }
+
+    /** The acting role if one is chosen, otherwise the highest role held. */
+    public function primaryRole(): ?Role
+    {
+        return $this->activeRole() ?? ($this->heldRoles()[0] ?? null);
+    }
+
+    private function actsAs(Role $role): bool
+    {
+        if (! $this->hasRole($role->value)) return false;
+        $active = $this->activeRole();
+
+        return $active === null || $active === $role;
+    }
+
+    public function isSuperadmin(): bool { return $this->actsAs(Role::Superadmin); }
+    public function isAdmin(): bool { return $this->actsAs(Role::Admin); }
     public function isStaff(): bool { return $this->isSuperadmin() || $this->isAdmin(); }
-    public function isLandlord(): bool { return $this->hasRole(Role::Landlord->value); }
-    public function isTenant(): bool { return $this->hasRole(Role::Tenant->value); }
+    public function isLandlord(): bool { return $this->actsAs(Role::Landlord); }
+    public function isTenant(): bool { return $this->actsAs(Role::Tenant); }
+
+    /** True if the account holds the role, whichever role it is currently acting as (use for data about OTHER people). */
+    public function holdsRole(Role $role): bool { return $this->hasRole($role->value); }
 
     /** Destination for a notification channel, only if that contact point is verified. */
     public function routeFor(string $channel): ?string

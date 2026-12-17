@@ -17,24 +17,26 @@ class CreateMidTermRequest extends CreateRecord
     protected static string $resource = MidTermRequestResource::class;
     protected static bool $canCreateAnother = false;
 
-    public function getTitle(): string { return 'New mid-term request'; }
+    public function getTitle(): string { return \App\Filament\Support\OnBehalf::staff() ? 'Mid-term request for a tenant' : 'New mid-term request'; }
 
     protected function handleRecordCreation(array $data): Model
     {
-        $rental = Rental::where('tenant_id', auth()->id())->findOrFail($data['rental_id']);
+        $tenant = \App\Filament\Support\OnBehalf::resolveTenant($data, 'midterm-requests.manage');
+        $rental = Rental::where('tenant_id', $tenant->id)->findOrFail($data['rental_id']);
         $documents = $data['documents'] ?? [];
         // keep only the payload fields that belong to the chosen type
         $keep = ['add_occupant' => ['full_name', 'relationship', 'date_of_birth', 'nationality', 'id_number', 'phone', 'email'], 'remove_occupant' => ['occupant_id'],
             'change_rent' => ['new_annual_rent'], 'change_payment_plan' => ['new_instalment_count'], 'early_termination' => ['reason'], 'change_terms' => ['terms_text'], 'other' => ['terms_text']][$data['type']] ?? [];
         $payload = array_filter(array_intersect_key($data['payload'] ?? [], array_flip($keep)), fn ($v) => $v !== null && $v !== '');
         try {
-            $req = app(MidTermRequestService::class)->submit(auth()->user(), $rental, [
+            $req = app(MidTermRequestService::class)->submit($tenant, $rental, [
                 'type' => $data['type'], 'effective_date' => $data['effective_date'], 'title' => $data['title'] ?? null, 'details' => $data['details'] ?? '', 'payload' => $payload,
             ]);
         } catch (ValidationException $e) {
             Notification::make()->danger()->title('Request not submitted')->body(Service::errors($e))->send();
             throw ValidationException::withMessages(collect($e->errors())->mapWithKeys(fn ($m, $k) => ['data.'.($k === 'rental' ? 'rental_id' : $k) => $m])->all());
         }
+        \App\Filament\Support\OnBehalf::audit('mid_term_request.created_on_behalf', $req, $tenant);
         if ($documents) app(AttachmentService::class)->attachStored($req, $documents, 'request_documents', auth()->user());
         return $req;
     }

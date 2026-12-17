@@ -53,7 +53,7 @@ class RentalApplicationResource extends Resource
     public static function getNavigationLabel(): string { return Viewer::is('tenant') ? 'My applications' : 'New Rental applications'; }
     public static function getModelLabel(): string { return 'application'; }
     public static function getPluralModelLabel(): string { return Viewer::is('tenant') ? 'My applications' : 'New Rental applications'; }
-    public static function canCreate(): bool { return Viewer::is('tenant'); }
+    public static function canCreate(): bool { return \App\Filament\Support\OnBehalf::canCreate('applications.manage'); }
     public static function canEdit($record): bool { return false; }
     public static function canDelete($record): bool { return false; }
 
@@ -92,6 +92,7 @@ class RentalApplicationResource extends Resource
 
         return $schema->components([
             Section::make('Property & unit')->schema([
+                \App\Filament\Support\OnBehalf::tenantSelect(),
                 Select::make('unit_id')->label('Unit')->required()->searchable()->live()
                     ->default(fn () => request()->integer('unit') ?: null)
                     ->options(fn () => Unit::searchable()->with(['property', 'building'])->limit(300)->get()->mapWithKeys(fn (Unit $u) => [$u->id => $u->full_label.' — '.Money::format($u->annual_rent).'/yr'])->all())

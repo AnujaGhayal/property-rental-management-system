@@ -10,4 +10,9 @@ class ListPropertySubmissions extends ListRecords
 {
     protected static string $resource = PropertySubmissionResource::class;
     protected function getHeaderActions(): array { return [CreateAction::make()->label('Add a property')]; }
+
+    public function getSubheading(): ?string
+    {
+        return \App\Filament\Support\Viewer::is('staff') ? 'Properties that tenants have suggested. Each goes to its owner for approval; once approved it appears under Properties and in the listings.' : null;
+    }
 }

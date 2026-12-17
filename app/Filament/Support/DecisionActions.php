@@ -40,7 +40,7 @@ final class DecisionActions
             fn (LandlordDetail $d) => in_array($d->verification_status, [VerificationStatus::Pending, VerificationStatus::InfoRequested, VerificationStatus::Rejected], true),
             fn (LandlordDetail $d, string $decision, ?string $comment, User $actor) => app(VerificationService::class)->applyLandlordDecision($d, $decision, $comment, $actor),
             'landlord verification',
-            fn (Model $record, $actor) => app(\App\Policies\UserPolicy::class)->manages($actor, $record),
+            fn (Model $record, $actor) => $record->holdsRole(\App\Enums\Role::Landlord) && ! $record->is($actor) && app(\App\Policies\UserPolicy::class)->manages($actor, $record), // nobody verifies their own landlord profile
         );
     }
 
@@ -143,9 +143,9 @@ final class DecisionActions
 
         return [
             $review,
-            $make('approve', 'Approve', 'approved', 'success', 'heroicon-o-check-circle'),
-            $make('requestInfo', 'Request info', 'info_requested', 'info', 'heroicon-o-question-mark-circle'),
-            $make('reject', 'Reject', 'rejected', 'danger', 'heroicon-o-x-circle'),
+            $make('approve', $noun === 'landlord verification' ? 'Verify landlord' : 'Approve', 'approved', 'success', 'heroicon-o-check-circle'),
+            $make('requestInfo', $noun === 'landlord verification' ? 'Request landlord info' : 'Request info', 'info_requested', 'info', 'heroicon-o-question-mark-circle'),
+            $make('reject', $noun === 'landlord verification' ? 'Reject landlord' : 'Reject', 'rejected', 'danger', 'heroicon-o-x-circle'),
         ];
     }
 }

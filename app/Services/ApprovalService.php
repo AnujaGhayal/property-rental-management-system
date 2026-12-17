@@ -113,6 +113,10 @@ class ApprovalService
             throw ValidationException::withMessages(['comment' => 'Please explain your decision (at least 5 characters).']);
         }
 
+        // Someone holding several roles can never decide a request they raised themselves.
+        if ($approval->requested_by !== null && (int) $approval->requested_by === (int) $actor->id && $approval->type !== ApprovalType::AgreementSigning) {
+            throw new AuthorizationException('You cannot decide a request that you raised yourself.');
+        }
         $intervening = $actor->id !== $approval->approver_id;
         if ($intervening) {
             if ($approval->type === ApprovalType::AgreementSigning) throw new AuthorizationException('Agreements can only be signed by the parties themselves.');

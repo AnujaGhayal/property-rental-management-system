@@ -38,8 +38,8 @@ class RentalService
         $tenant = User::find($data['tenant_id'] ?? 0);
         $errors = [];
         if (! $unit) $errors['unit_id'] = 'Select a valid unit.';
-        if (! $tenant || ! $tenant->isTenant()) $errors['tenant_id'] = 'Select an existing tenant account.';
-        if ($unit && ! $unit->property->owner?->isLandlord()) $errors['unit_id'] = 'The unit has no valid landlord.';
+        if (! $tenant || ! $tenant->holdsRole(\App\Enums\Role::Tenant)) $errors['tenant_id'] = 'Select an existing tenant account.';
+        if ($unit && ! $unit->property->owner?->holdsRole(\App\Enums\Role::Landlord)) $errors['unit_id'] = 'The unit has no valid landlord.';
         if ($errors) throw ValidationException::withMessages($errors);
 
         $start = Carbon::parse($data['original_start_date'])->startOfDay();

@@ -47,6 +47,7 @@ class RentalApplicationService
             // Pessimistic lock: two tenants applying at the same moment are serialised here.
             $unit = Unit::with('property')->whereKey($unitId)->lockForUpdate()->firstOrFail();
 
+            if ((int) $unit->property->owner_id === (int) $tenant->id) throw ValidationException::withMessages(['unit' => 'You cannot apply to rent a property you own.']);
             if ($unit->property->status !== PropertyStatus::Verified) throw ValidationException::withMessages(['unit' => 'This property is not available for rent.']);
             if ($unit->status !== UnitStatus::Available) throw ValidationException::withMessages(['unit' => 'This unit is no longer available — it may have just been reserved by another applicant.']);
             if (RentalApplication::where('unit_id', $unit->id)->where('tenant_id', $tenant->id)->whereIn('status', RentalApplication::OPEN)->exists()) {

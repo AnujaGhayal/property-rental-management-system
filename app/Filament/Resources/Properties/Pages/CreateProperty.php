@@ -19,7 +19,7 @@ class CreateProperty extends CreateRecord
             $data['owner_id'] = $u->id;                                // never taken from the request
         } else {
             $owner = User::find($data['owner_id'] ?? 0);
-            if (! $owner || ! $owner->isLandlord()) {
+            if (! $owner || ! $owner->holdsRole(\App\Enums\Role::Landlord)) {
                 throw ValidationException::withMessages(['data.owner_id' => 'Select a landlord as the owner.']);
             }
         }

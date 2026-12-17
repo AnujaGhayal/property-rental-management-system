@@ -99,17 +99,18 @@ class InstalmentResource extends Resource
 
     public static function recordManualAction(): Action
     {
-        return Action::make('record_manual')->label('Record payment')->icon('heroicon-o-plus-circle')->color('primary')
+        return Action::make('record_manual')->label('Record offline payment')->icon('heroicon-o-plus-circle')->color('primary')
             ->visible(fn (Instalment $i) => Viewer::can('payments.manage') && $i->isPayable())
-            ->modalHeading('Record a manual payment')->modalDescription('For money received outside the system. This is audited.')
+            ->modalHeading('Record an offline payment')->modalDescription('For cash, bank transfer or cheque received outside the system. A receipt is issued, the tenant is notified, and it is audited.')
             ->schema(fn (Instalment $i) => [
                 TextInput::make('amount')->label('Amount received')->numeric()->required()->minValue(0.01)->maxValue((float) $i->outstanding)->step(0.01)->default($i->outstanding)
                     ->prefix(app(\App\Services\SettingsService::class)->currency())->helperText('At most the outstanding '.Money::format($i->outstanding).'.'),
+                Select::make('offline_method')->label('How was it paid?')->required()->native(false)->options(['cash' => 'Cash', 'bank_transfer' => 'Bank transfer', 'cheque' => 'Cheque'])->default('bank_transfer'),
                 DatePicker::make('paid_at')->label('Date received')->required()->native(false)->default(today())->maxDate(today()),
                 Textarea::make('reason')->label('Reason / reference')->required()->minLength(5)->maxLength(1000)->rows(3),
                 Checkbox::make('confirm')->label('I confirm this payment was actually received.')->accepted()->dehydrated(false),
             ])
-            ->action(fn (Instalment $i, array $data) => Service::run(fn () => app(PaymentService::class)->recordManual($i, auth()->user(), (string) $data['amount'], $data['reason'], Carbon::parse($data['paid_at'])), 'Payment recorded'));
+            ->action(fn (Instalment $i, array $data) => Service::run(fn () => app(PaymentService::class)->recordManual($i, auth()->user(), (string) $data['amount'], '['.ucfirst(str_replace('_', ' ', $data['offline_method'] ?? 'offline')).'] '.$data['reason'], Carbon::parse($data['paid_at'])), 'Payment recorded'));
     }
 
     public static function changeStatusAction(): Action

@@ -6,7 +6,8 @@ After signing in you land on the **portal** (`/portal`). Menus and dashboards de
 
 ## Everyone
 * **My profile** – personal details, role-specific details, notification preference (e-mail / SMS / both; SMS needs a verified mobile). 
-* **Notifications** – your in-app inbox; staff also see delivery status (sent / failed) and can resend failures.
+* **Notifications** – the bell in the top bar (with an unread count) opens your in-app inbox; staff also see delivery status (sent / failed) and can resend failures. The top-right account menu shows the role you are acting as and your e-mail.
+* **More than one role on one account** – a person can be both Tenant and Landlord (tenants and landlords can add the other role under *My profile → Also use this account as…*; a Superadmin can give any account extra roles under *People → Users*). On the sign-in page choose the role you want to use now; switch later from the account menu (*Switch to …*). While you act as a Tenant you have no Landlord or staff powers and vice-versa. You can never apply for your own property, name yourself as owner, verify your own landlord profile, or decide a request you raised yourself.
 * **Approvals** – requests waiting for you. *Review & decide* opens the secure page: press **Send me a code**, enter the code, choose Accept / Reject / Request more information, add a comment (required for reject/more info) and submit. Nobody can decide for you; admins can intervene only with a written reason, which is audited.
 
 ## Tenant
@@ -31,8 +32,14 @@ Manage Landlords and Tenants (not Admins), verify landlords and properties, regi
 ### Registering a Midterm rental
 *Rentals → Register Midterm rental*: (1) property → building → unit and tenant (landlord is derived); (2) original start/end dates (whole months), agreed annual rent, deposit, number of instalments — duration/elapsed/remaining are calculated; (3) the actual payment schedule: due dates, amounts (may be unequal), amount paid and paid date per instalment — totals, outstanding balance, last payment, paid-through date and next due are calculated; (4) agreement document (if missing the rental is flagged) and notes. Overlaps and duplicates are rejected.
 
+### Bulk-creating units
+*Properties → Units → Bulk create units* creates many identical units at once (e.g. 70 × 1-bedroom, then run it again for 30 × 2-bedroom): choose the property/building, floors, units per floor and first position (unit number = prefix + floor + 2-digit position, e.g. 307), then the specification and rent once. The preview shows the numbers; if any number already exists nothing is created. Edit single units afterwards as usual.
+
+### Raising a request on a tenant's behalf
+Admins (with the matching permission) and Superadmins can start a **New Rental application**, **Renewal request** or **Mid-term request** for a tenant from *Rentals* (buttons at the top) — pick the tenant first. It is exactly what the tenant would have submitted: the landlord still decides, the tenant is notified and signs any agreement themselves, and the audit log records "created on behalf". Cash / bank transfer / cheque payments are entered with *Payments → Instalments → Record offline payment*.
+
 ## Superadmin
-Everything above plus: create Admin accounts, **Settings**, **Permissions** (Admin role), **Audit log**, agreement templates, and workflow interventions (reason required).
+Everything above plus: create Admin accounts (the very first Superadmin is created from the console: `php artisan prms:create-superadmin you@example.com --name="Your Name"`; there is no public staff registration), **Settings**, **Permissions** (Admin role), **Audit log**, agreement templates, and workflow interventions (reason required).
 
 ## Statuses at a glance
 Rental: pending agreement → pending start → active → expired / renewed / terminated. Early termination is separate from expiry. Instalment: scheduled → partially paid → paid (overdue is shown when past due). Agreements are never edited once signed; changes create a new version.
@@ -44,4 +51,7 @@ Rental: pending agreement → pending start → active → expired / renewed / t
 - A landlord-invitation link opened while another user is signed in shows a "sign out and continue" page instead of the home page.
 - The rental application form has no document upload; students/retired/unemployed applicants may leave income empty (only employed and self-employed applicants must state it).
 - "I have pets" is a yes/no note shown to the landlord on the application; it does not change the price or block the application.
+- Midterm registration: the dropdowns have a **+** to add a property, building or unit that is not listed; instalments are generated from the number you choose (no manual "add instalment"), and any whose due date has passed are pre-filled as paid in full on the due date (edit if one was missed).
+- Units have no photo upload and Properties/Units have no "Images & documents" tab. "Create & create another" was removed everywhere.
+- Landlord verification actions are named *Verify landlord / Request landlord info / Reject landlord* and appear only for accounts holding the Landlord role.
 - Receipts open from **Payments → Receipt** for the tenant's own payments only.

@@ -61,10 +61,38 @@ class CreateRental extends CreateRecord
                 ->afterStateUpdated(function (Set $set) {
                     $set('building_id', null);
                     $set('unit_id', null);
-                }),
+                })
+                ->createOptionForm([
+                    TextInput::make('name')->required()->maxLength(160),
+                    Select::make('type')->options(\App\Enums\PropertyType::options())->required()->native(false),
+                    Select::make('owner_id')->label('Owner (landlord)')->required()->searchable()->native(false)->options(fn () => \App\Filament\Resources\Properties\PropertyResource::landlordOptions()),
+                    TextInput::make('address_line')->label('Address line')->required()->maxLength(255),
+                    TextInput::make('city')->required()->maxLength(80),
+                ])->createOptionModalHeading('Add a property that is not listed')
+                ->createOptionUsing(function (array $data) {
+                    abort_unless(ToolsKit::can('properties.manage'), 403);
+                    $owner = User::find($data['owner_id']);
+                    if (! $owner || ! $owner->holdsRole(Role::Landlord)) throw ValidationException::withMessages(['owner_id' => 'Select a landlord as the owner.']);
+                    $p = Property::create($data + ['status' => \App\Enums\PropertyStatus::Draft->value, 'country' => 'United Arab Emirates']);
+                    \App\Support\Audit::log('property.created', $p, null, ['name' => $p->name, 'via' => 'rental registration']);
+
+                    return $p->getKey();
+                })
+                ->helperText('Not in the list? Use the + next to the field to add it here.'),
             Select::make('building_id')->label('Building')->searchable()->native(false)->live()->placeholder('Any building / none')
                 ->options(fn (Get $get) => $get('property_id') ? Building::where('property_id', $get('property_id'))->orderBy('name')->pluck('name', 'id')->all() : [])
-                ->afterStateUpdated(fn (Set $set) => $set('unit_id', null)),
+                ->afterStateUpdated(fn (Set $set) => $set('unit_id', null))
+                ->createOptionForm([
+                    TextInput::make('name')->required()->maxLength(160),
+                    TextInput::make('floors')->numeric()->integer()->required()->minValue(1)->maxValue(300)->default(1),
+                ])->createOptionModalHeading('Add a building that is not listed')
+                ->createOptionUsing(function (array $data, Get $get) {
+                    $property = \App\Filament\Support\PropertyScope::assertProperty($get('property_id') ? (int) $get('property_id') : null, 'buildings.manage', 'property_id');
+                    if (Building::withTrashed()->where('property_id', $property->id)->where('name', $data['name'])->exists()) throw ValidationException::withMessages(['name' => 'This property already has a building with that name.']);
+                    $b = Building::create($data + ['property_id' => $property->id]);
+
+                    return $b->getKey();
+                }),
             Select::make('unit_id')->label('Unit')->required()->searchable()->native(false)->live()
                 ->options(function (Get $get) {
                     if (! $get('property_id')) return [];
@@ -72,7 +100,24 @@ class CreateRental extends CreateRecord
                     return Unit::with('building')->where('property_id', $get('property_id'))->when($get('building_id'), fn ($q, $b) => $q->where('building_id', $b))
                         ->orderBy('unit_number')->get()->mapWithKeys(fn (Unit $u) => [$u->id => 'Unit '.$u->unit_number.($u->building ? ' — '.$u->building->name : '').' ('.$u->status->getLabel().')'])->all();
                 })
-                ->helperText('Overlaps with an existing rental of the unit are rejected when you register.'),
+                ->createOptionForm([
+                    TextInput::make('unit_number')->label('Unit number')->required()->maxLength(30),
+                    TextInput::make('floor')->numeric()->integer()->minValue(-5)->maxValue(300),
+                    TextInput::make('bedrooms')->numeric()->integer()->required()->minValue(0)->maxValue(20)->default(1),
+                    TextInput::make('bathrooms')->numeric()->integer()->required()->minValue(1)->maxValue(20)->default(1),
+                    TextInput::make('annual_rent')->label('Annual rent')->numeric()->required()->minValue(1)->step(0.01),
+                ])->createOptionModalHeading('Add a unit that is not listed')
+                ->createOptionUsing(function (array $data, Get $get) {
+                    $property = \App\Filament\Support\PropertyScope::assertProperty($get('property_id') ? (int) $get('property_id') : null, 'units.manage', 'property_id');
+                    $building = \App\Filament\Support\PropertyScope::assertBuilding($get('building_id') ? (int) $get('building_id') : null, $property, 'building_id');
+                    $dup = Unit::withTrashed()->where('property_id', $property->id)->where('unit_number', $data['unit_number'])
+                        ->when($building, fn ($q) => $q->where('building_id', $building->id), fn ($q) => $q->whereNull('building_id'))->exists();
+                    if ($dup) throw ValidationException::withMessages(['unit_number' => 'A unit with that number already exists here.']);
+                    $u = Unit::create($data + ['property_id' => $property->id, 'building_id' => $building?->id, 'security_deposit' => 0, 'furnishing' => 'unfurnished', 'status' => \App\Enums\UnitStatus::Available]);
+
+                    return $u->getKey();
+                })
+                ->helperText('Overlaps with an existing rental of the unit are rejected when you register. Unit missing? Use the + to add it.'),
             Placeholder::make('landlord')->label('Landlord (from the property owner)')
                 ->content(function (Get $get) {
                     $o = $get('property_id') ? Property::with('owner.landlordDetail')->find($get('property_id'))?->owner : null;
@@ -92,7 +137,11 @@ class CreateRental extends CreateRecord
     {
         $cur = app(SettingsService::class)->currency();
 
-        return Step::make('Agreement terms')->icon('heroicon-o-document-text')->columns(['default' => 1, 'md' => 2])->schema([
+        return Step::make('Agreement terms')->icon('heroicon-o-document-text')->columns(['default' => 1, 'md' => 2])
+            // first time through, build the schedule automatically so the next step is never empty
+            ->afterValidation(function (Get $get, Set $set) {
+                if (blank($get('schedule')) && ($rows = $this->buildSchedule($get, false))) $set('schedule', $rows);
+            })->schema([
             DatePicker::make('original_start_date')->label('Original start date')->required()->native(false)->live()->displayFormat('d M Y')
                 ->helperText('The day the tenancy actually began (may be in the past).'),
             DatePicker::make('end_date')->label('End date')->required()->native(false)->live()->displayFormat('d M Y')->afterOrEqual('original_start_date')
@@ -123,33 +172,46 @@ class CreateRental extends CreateRecord
             Actions::make([
                 Action::make('generateSchedule')->label('Generate equal schedule')->icon('heroicon-o-calculator')->color('gray')
                     ->action(function (Get $get, Set $set) {
-                        $months = MidtermMath::months($get('original_start_date'), $get('end_date'));
-                        if (! $months || ! is_numeric($get('annual_rent')) || (float) $get('annual_rent') <= 0) {
-                            Notification::make()->warning()->title('Enter valid dates (whole months) and the annual rent first.')->send();
-
-                            return;
+                        if ($rows = $this->buildSchedule($get, true)) {
+                            $set('schedule', $rows);
+                            Notification::make()->success()->title('Equal schedule generated — instalments already past are marked paid; review them in the next step')->send();
                         }
-                        try {
-                            $rows = app(InstalmentCalculator::class)->generate($get('original_start_date'), $months, (string) $get('annual_rent'), (int) $get('instalment_count'));
-                        } catch (\InvalidArgumentException $e) {
-                            Notification::make()->danger()->title($e->getMessage())->send();
-
-                            return;
-                        }
-                        $set('schedule', collect($rows)->mapWithKeys(fn ($r) => [(string) Str::uuid() => ['due_date' => $r['due_date'], 'amount' => $r['amount'], 'paid_amount' => 0, 'paid_at' => null]])->all());
-                        Notification::make()->success()->title('Equal schedule generated — review it in the next step')->send();
                     }),
             ])->key('scheduleActions')->columnSpanFull(),
         ]);
+    }
+
+    /** Equal instalments; any whose due date has already passed are pre-filled as paid in full on the due date. */
+    private function buildSchedule(Get $get, bool $notify): ?array
+    {
+        $months = MidtermMath::months($get('original_start_date'), $get('end_date'));
+        if (! $months || ! is_numeric($get('annual_rent')) || (float) $get('annual_rent') <= 0) {
+            if ($notify) Notification::make()->warning()->title('Enter valid dates (whole months) and the annual rent first.')->send();
+
+            return null;
+        }
+        try {
+            $rows = app(InstalmentCalculator::class)->generate($get('original_start_date'), $months, (string) $get('annual_rent'), (int) $get('instalment_count'));
+        } catch (\InvalidArgumentException $e) {
+            if ($notify) Notification::make()->danger()->title($e->getMessage())->send();
+
+            return null;
+        }
+
+        return collect($rows)->mapWithKeys(function ($r) {
+            $past = \Illuminate\Support\Carbon::parse($r['due_date'])->lt(today());
+
+            return [(string) Str::uuid() => ['due_date' => $r['due_date'], 'amount' => $r['amount'], 'paid_amount' => $past ? $r['amount'] : 0, 'paid_at' => $past ? $r['due_date'] : null]];
+        })->all();
     }
 
     private function scheduleStep(): Step
     {
         return Step::make('Payment schedule & history')->icon('heroicon-o-banknotes')->schema([
             Repeater::make('schedule')->label('Instalments')->required()->minItems(1)->maxItems(12)->live()->defaultItems(0)
-                ->addActionLabel('Add instalment')->reorderable(false)->columns(['default' => 1, 'md' => 4])
+                ->addable(false)->deletable(false)->reorderable(false)->columns(['default' => 1, 'md' => 4])
                 ->itemLabel(fn (array $state) => filled($state['due_date'] ?? null) ? 'Due '.MidtermMath::fmtDate($state['due_date']) : 'Instalment')
-                ->helperText('Amounts may be unequal. Enter what has already been paid and when; everything else is calculated.')
+                ->helperText('The schedule follows the number of instalments you chose (go back to change it). Instalments already past are shown as paid in full on their due date — adjust any that were not. Amounts may be unequal.')
                 ->schema([
                     DatePicker::make('due_date')->label('Due date')->required()->native(false)->displayFormat('d M Y')->live(onBlur: true),
                     TextInput::make('amount')->label('Amount')->numeric()->required()->minValue(0.01)->step(0.01)->live(onBlur: true),

@@ -19,24 +19,27 @@ trait PersistsUserExtras
     protected function splitUserData(array $data, ?User $record): array
     {
         $actor = auth()->user();
-        $role = $data['role'] ?? null;
-        if ($record && $record->is($actor)) {
-            $role = $record->primaryRole()?->value;                    // nobody changes their own role
-        } elseif ($record && ! $record->primaryRole()) {
-            // roleless legacy rows may be given a role below
-        } elseif ($record && $role === null) {
-            $role = $record->primaryRole()?->value;                    // field was disabled (not dehydrated)
+        $held = $record ? array_map(fn ($r) => $r->value, $record->heldRoles()) : [];
+        $roles = array_values(array_unique(array_filter((array) ($data['roles'] ?? []))));
+        if (($record && $record->is($actor)) || ($record && $roles === [])) {
+            $roles = $held;                                            // nobody changes their own roles; a disabled field is not submitted
         }
-        if (! Role::tryFrom((string) $role)) {
-            throw ValidationException::withMessages(['data.role' => 'Select a role.']);
+        if ($roles === [] || array_filter($roles, fn ($r) => ! Role::tryFrom((string) $r))) {
+            throw ValidationException::withMessages(['data.roles' => 'Select at least one role.']);
         }
-        $changing = ! $record || $record->primaryRole()?->value !== $role;
-        if ($changing && ! in_array($role, UserResource::allowedRoles($actor), true)) {
-            throw ValidationException::withMessages(['data.role' => 'You are not allowed to assign the '.Role::from($role)->getLabel().' role.']);
+        if (in_array(Role::Admin->value, $roles, true) && in_array(Role::Superadmin->value, $roles, true)) {
+            throw ValidationException::withMessages(['data.roles' => 'A person is either an Admin or a Superadmin, not both.']);
+        }
+        $changed = array_merge(array_diff($roles, $held), array_diff($held, $roles));
+        $changing = $changed !== [];
+        foreach ($changed as $r) {
+            if (! in_array($r, UserResource::allowedRoles($actor), true)) {
+                throw ValidationException::withMessages(['data.roles' => 'You are not allowed to assign or remove the '.Role::from($r)->getLabel().' role.']);
+            }
         }
 
         $extras = [
-            'role' => $role, 'changing' => $changing,
+            'roles' => $roles, 'changing' => $changing,
             'profile' => Arr::only((array) ($data['profile'] ?? []), ['date_of_birth', 'gender', 'nationality', 'id_type', 'id_number', 'id_expiry_date', 'address_line', 'city', 'country', 'emergency_contact_name', 'emergency_contact_phone']),
             'landlord' => Arr::except((array) ($data['landlord'] ?? []), ['documents']),
             'documents' => array_values(array_filter((array) Arr::get($data, 'landlord.documents', []))),
@@ -52,31 +55,31 @@ trait PersistsUserExtras
         if ($record) unset($data['status']);                           // status changes only through the audited suspend / reactivate action
         $this->extras = $extras;
 
-        return Arr::except($data, ['role', 'profile', 'landlord', 'tenant', 'email_verified', 'phone_verified']);
+        return Arr::except($data, ['roles', 'profile', 'landlord', 'tenant', 'email_verified', 'phone_verified']);
     }
 
     protected function persistExtras(User $user): void
     {
         $x = $this->extras;
         if ($x['changing']) {
-            $old = $user->primaryRole()?->value;
-            $user->syncRoles([$x['role']]);
-            Audit::log('user.role_assigned', $user, ['role' => $old], ['role' => $x['role']]);
+            $old = array_map(fn ($r) => $r->value, $user->heldRoles());
+            $user->syncRoles($x['roles']);
+            Audit::log('user.role_assigned', $user, ['roles' => $old], ['roles' => $x['roles']]);
         }
         $profile = array_filter($x['profile'], fn ($value) => $value !== null && $value !== '');
         if ($profile) $user->profile()->updateOrCreate([], $x['profile']);
-        if ($x['role'] === Role::Landlord->value) {
+        if (in_array(Role::Landlord->value, $x['roles'], true)) {
             $detail = $user->landlordDetail()->updateOrCreate([], $x['landlord'] ?: ['ownership_type' => 'individual']);
             if ($x['documents']) app(AttachmentService::class)->attachStored($detail, $x['documents'], 'documents', auth()->user());
         }
-        if ($x['role'] === Role::Tenant->value) {
+        if (in_array(Role::Tenant->value, $x['roles'], true)) {
             $user->tenantDetail()->updateOrCreate([], array_merge(['household_size' => 1], array_filter($x['tenant'], fn ($value) => $value !== null)));
         }
     }
 
     protected function fillUserExtras(array $data, User $record): array
     {
-        $data['role'] = $record->primaryRole()?->value;
+        $data['roles'] = array_map(fn ($r) => $r->value, $record->heldRoles());
         $data['email_verified'] = $record->email_verified_at !== null;
         $data['phone_verified'] = $record->phone_verified_at !== null;
         $data['profile'] = $record->profile?->only(['date_of_birth', 'gender', 'nationality', 'id_type', 'id_number', 'id_expiry_date', 'address_line', 'city', 'country', 'emergency_contact_name', 'emergency_contact_phone']) ?? [];

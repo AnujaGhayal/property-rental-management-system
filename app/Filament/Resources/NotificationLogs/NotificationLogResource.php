@@ -28,6 +28,9 @@ class NotificationLogResource extends Resource
     protected static ?string $pluralModelLabel = 'Notifications';
     protected static ?int $navigationSort = 90;
 
+    /** Reached through the bell in the top bar, not the sidebar. */
+    public static function shouldRegisterNavigation(): bool { return false; }
+
     public static function canCreate(): bool { return false; }
     public static function canEdit($record): bool { return false; }
     public static function canDelete($record): bool { return false; }

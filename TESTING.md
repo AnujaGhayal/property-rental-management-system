@@ -15,10 +15,12 @@ PHPUnit 12 against a real MySQL database (`prms_test`, created by `scripts/dev-s
 | Payments | `Workflows/PaymentTest` | success/failure simulation, duplicate & idempotency, authorisation, balances/overdue, receipts, manual recording, waiving, reminders |
 | Approvals & notifications | `Workflows/ApprovalAndNotificationTest` | e-mail/SMS drivers, delivery status & resend, OTP step-up, nobody approves for another, expiry, resend, interventions with reason, signing can't be delegated, landlord/property verification |
 | Date boundaries | `Workflows/DateBoundaryTest` | before start, start date, during, 30/15/7/1 days before expiry (reminders fire exactly then), expiry date (inclusive), after expiry |
+| Multi-role accounts | `Auth/MultiRoleTest` | sign in as a chosen role, switching (audited), cannot switch to a role not held, staff acting as tenant lose staff powers, self-dealing blocked, self-service role add |
+| Staff tooling | `Filament/StaffToolsTest` | bulk unit creation (70 + 30, all-or-nothing), requests raised on behalf of a tenant, Midterm wizard pre-fills past instalments as paid, first-Superadmin command, bell/menu, removed photo/images UI |
 | Filament UI | `tests/Feature/Filament/*` | every resource/page per role, role scoping, forms & actions (Midterm wizard, Pay Now, counter-offer, verification, settings/permissions), 403/404 for other roles |
 
 ## Result of the last full run
-`vendor/bin/phpunit` → **240 tests, 1843 assertions, all passed** (about 114 s).
+`vendor/bin/phpunit` → **272 tests, 2061 assertions, all passed** (about 126 s).
 
 ## Manual end-to-end checks performed (live server, real MailHog)
 * OTP e-mail arrives in MailHog; login completes for all four roles; role-restricted URLs return 403 for other roles.

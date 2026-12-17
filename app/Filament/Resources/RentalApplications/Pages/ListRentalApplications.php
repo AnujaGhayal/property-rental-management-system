@@ -14,4 +14,9 @@ class ListRentalApplications extends ListRecords
     {
         return [CreateAction::make()->label('New application')];
     }
+
+    public function getSubheading(): ?string
+    {
+        return \App\Filament\Support\Viewer::is('staff') ? 'New Rental: a tenant applies for an available unit and the landlord decides. (Extending an existing rental is a Renewal request.)' : null;
+    }
 }
