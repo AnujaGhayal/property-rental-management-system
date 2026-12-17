@@ -85,4 +85,29 @@ class InstalmentCalculatorTest extends TestCase
         $thirteen = array_map(fn ($i) => ['due_date' => '2026-01-01', 'amount' => '1'], range(1, 13));
         $this->assertNotEmpty($c->validateSchedule($thirteen, '13', '2026-01-01', '2026-12-31'), 'more than 12');
     }
+
+    public function test_monthly_plan_is_one_payment_per_month_for_any_term_and_sums_exactly(): void
+    {
+        foreach ([2, 7, 12, 13, 24, 36] as $months) {
+            $rows = $this->calc()->generate('2026-01-31', $months, '100000.01', $months);
+            $this->assertCount($months, $rows);
+            $this->assertSame(round(100000.01 * $months / 12 * 100), round(array_sum(array_map(fn ($r) => (float) $r['amount'] * 100, $rows))), "months=$months");
+            $this->assertTrue(InstalmentCalculator::isMonthly($months, $months));
+        }
+        $this->assertSame('Monthly (24 payments)', InstalmentCalculator::planLabel(24, 24));
+        $this->assertSame('6 instalments', InstalmentCalculator::planLabel(6, 24));
+        $this->assertSame('1 (pay in full)', InstalmentCalculator::planLabel(1, 1));
+        $this->assertSame(24, InstalmentCalculator::countFor('monthly', 24, 3));
+        $this->assertSame(3, InstalmentCalculator::countFor('fixed', 24, 3));
+    }
+
+    public function test_fixed_plans_stay_capped_at_12_but_monthly_is_allowed_beyond_it(): void
+    {
+        $this->assertTrue(InstalmentCalculator::validCount(12, 24));
+        $this->assertFalse(InstalmentCalculator::validCount(13, 24));   // neither fixed (<=12) nor monthly (24)
+        $this->assertTrue(InstalmentCalculator::validCount(24, 24));
+        $this->assertFalse(InstalmentCalculator::validCount(25, 24));
+        $this->expectException(InvalidArgumentException::class);
+        $this->calc()->generate('2026-01-01', 24, '120000', 13);
+    }
 }

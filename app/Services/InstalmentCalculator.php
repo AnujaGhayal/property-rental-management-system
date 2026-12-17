@@ -14,7 +14,28 @@ use InvalidArgumentException;
 class InstalmentCalculator
 {
     public const MIN = 1;
-    public const MAX = 12;
+    public const MAX = 12;          // limit for a FIXED plan (the tenant picks 1..12 payments)
+    public const MAX_MONTHLY = 36;  // a MONTHLY plan pays once per month for the whole term (any term length)
+
+    /** A plan is valid when 1..12 instalments are chosen, or one per month (monthly) for any term. */
+    public static function validCount(int $count, int $months): bool
+    {
+        return $months >= 1 && $count >= self::MIN && $count <= $months && ($count <= self::MAX || $count === $months);
+    }
+
+    /** Number of payments for a plan choice: monthly = one per month of the term, otherwise the chosen count. */
+    public static function countFor(?string $plan, int $months, int $chosen): int
+    {
+        return $plan === 'monthly' ? $months : $chosen;
+    }
+
+    /** Monthly = one payment per month of a multi-month term. */
+    public static function isMonthly(int $count, int $months): bool { return $months > 1 && $count === $months; }
+
+    public static function planLabel(int $count, int $months): string
+    {
+        return self::isMonthly($count, $months) ? "Monthly ({$count} payments)" : ($count === 1 ? '1 (pay in full)' : "{$count} instalments");
+    }
 
     public function contractTotal(string|float $annualRent, int $months): string
     {
@@ -28,9 +49,9 @@ class InstalmentCalculator
      */
     public function generate(CarbonInterface|string $start, int $months, string|float $annualRent, int $count): array
     {
-        if ($count < self::MIN || $count > self::MAX) throw new InvalidArgumentException('Instalments must be between 1 and 12.');
         if ($months < 1) throw new InvalidArgumentException('Duration must be at least one month.');
         if ($count > $months) throw new InvalidArgumentException('Instalments cannot exceed the number of months in the agreement.');
+        if (! self::validCount($count, $months)) throw new InvalidArgumentException('Choose 1 to 12 instalments, or the monthly plan (one payment per month).');
 
         $start = Carbon::parse($start)->startOfDay();
         $end = $start->copy()->addMonthsNoOverflow($months)->subDay();
@@ -61,9 +82,11 @@ class InstalmentCalculator
     {
         $errors = [];
         $n = count($rows);
-        if ($n < self::MIN || $n > self::MAX) return ['The payment schedule must contain between 1 and 12 instalments.'];
         $start = Carbon::parse($start)->startOfDay();
         $end = Carbon::parse($end)->startOfDay();
+        $months = max(1, (int) round($start->floatDiffInMonths($end->copy()->addDay())));
+        // 1..12 payments, or one per month (monthly plan) for longer terms
+        if ($n < self::MIN || ($n > self::MAX && $n !== $months)) return ['The payment schedule must contain between 1 and 12 instalments, or one per month for a monthly plan.'];
         $sum = 0;
         foreach ($rows as $i => $r) {
             $label = 'Instalment '.($i + 1);

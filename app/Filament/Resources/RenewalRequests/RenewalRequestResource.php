@@ -121,7 +121,7 @@ class RenewalRequestResource extends Resource
                     return Ui::kv([
                         'Unit' => $r->unit->full_label, 'Current term' => $r->start_date->format('d M Y').' → '.$r->end_date->format('d M Y').' ('.$r->duration_months.' months)',
                         'Annual rent' => Money::format($r->annual_rent), 'Security deposit' => Money::format($r->security_deposit),
-                        'Instalments' => $r->instalment_count, 'Previous agreement' => $prev ? new HtmlString(e($prev->reference.' v'.$prev->version).' '.Links::anchor(Links::agreementUrl($prev), 'open')) : 'None on file',
+                        'Payment plan' => InstalmentCalculator::planLabel((int) $r->instalment_count, (int) $r->duration_months), 'Previous agreement' => $prev ? new HtmlString(e($prev->reference.' v'.$prev->version).' '.Links::anchor(Links::agreementUrl($prev), 'open')) : 'None on file',
                     ]);
                 }),
             ]),
@@ -142,12 +142,14 @@ class RenewalRequestResource extends Resource
                     ->prefix(app(SettingsService::class)->currency()),
                 TextInput::make('proposed_security_deposit')->label('Proposed security deposit')->numeric()->required()->minValue(0)->step(0.01)
                     ->prefix(app(SettingsService::class)->currency())->helperText('A higher deposit than today must be topped up before the renewal starts.'),
-                Select::make('proposed_instalment_count')->label('Number of instalments')->required()->live()->default(1)
+                \Filament\Forms\Components\Radio::make('payment_plan')->label('Payment plan')->required()->inline()->live()->default('fixed')
+                    ->options(['fixed' => 'Fixed instalments (choose 1–12)', 'monthly' => 'Monthly (one payment every month)'])->columnSpanFull(),
+                Select::make('proposed_instalment_count')->label('Number of instalments')->required(fn (Get $get) => $get('payment_plan') !== 'monthly')->visible(fn (Get $get) => $get('payment_plan') !== 'monthly')->live()->default(1)
                     ->options(fn (Get $get) => collect(range(1, 12))->filter(fn ($n) => $n <= max(1, (int) $get('duration_months')))->mapWithKeys(fn ($n) => [$n => $n === 1 ? '1 (pay in full)' : "$n instalments"])->all()),
                 Html::make(function (Get $get) {
-                    if (! $get('proposed_start_date') || ! (float) $get('proposed_annual_rent') || ! $get('proposed_instalment_count') || ! $get('duration_months')) return Ui::note('Fill in the terms to preview the payment schedule.');
+                    if (! $get('proposed_start_date') || ! (float) $get('proposed_annual_rent') || ($get('payment_plan') !== 'monthly' && ! $get('proposed_instalment_count')) || ! $get('duration_months')) return Ui::note('Fill in the terms to preview the payment schedule.');
                     try {
-                        return new HtmlString('<div class="font-medium mb-1">Payment schedule preview (calculated)</div>'.Ui::schedule(app(InstalmentCalculator::class)->generate($get('proposed_start_date'), (int) $get('duration_months'), $get('proposed_annual_rent'), (int) $get('proposed_instalment_count'))));
+                        return new HtmlString('<div class="font-medium mb-1">Payment schedule preview (calculated)</div>'.Ui::schedule(app(InstalmentCalculator::class)->generate($get('proposed_start_date'), (int) $get('duration_months'), $get('proposed_annual_rent'), InstalmentCalculator::countFor($get('payment_plan'), (int) $get('duration_months'), (int) $get('proposed_instalment_count')))));
                     } catch (\Throwable) {
                         return Ui::note('These terms are not valid (instalments cannot exceed the number of months).', 'warning');
                     }
@@ -171,7 +173,7 @@ class RenewalRequestResource extends Resource
             Section::make('Tenant proposal')->columns(['default' => 1, 'md' => 3])->schema([
                 TextEntry::make('proposed_start_date')->label('Start')->date('d M Y'),
                 TextEntry::make('proposed_end_date')->label('End')->date('d M Y'),
-                TextEntry::make('proposed_instalment_count')->label('Instalments'),
+                TextEntry::make('proposed_instalment_count')->label('Payment plan')->formatStateUsing(fn ($state, $record) => InstalmentCalculator::planLabel((int) $state, (int) $record->duration_months)),
                 TextEntry::make('proposed_annual_rent')->label('Annual rent')->formatStateUsing(fn ($state) => Money::format($state)),
                 TextEntry::make('proposed_security_deposit')->label('Security deposit')->formatStateUsing(fn ($state) => Money::format($state)),
                 TextEntry::make('message')->placeholder('—')->columnSpanFull(),
@@ -213,7 +215,7 @@ class RenewalRequestResource extends Resource
                 Html::make(fn (Get $get) => $get('start_date') && (int) $get('duration_months') > 0 ? Ui::kv(['Calculated end date' => RenewalService::endFor($get('start_date'), (int) $get('duration_months'))->format('d M Y')]) : ''),
                 TextInput::make('annual_rent')->label('Annual rent')->numeric()->required()->minValue(1)->step(0.01)->prefix(app(SettingsService::class)->currency()),
                 TextInput::make('security_deposit')->label('Security deposit')->numeric()->required()->minValue(0)->step(0.01)->prefix(app(SettingsService::class)->currency()),
-                TextInput::make('instalment_count')->label('Instalments')->numeric()->integer()->required()->minValue(1)->maxValue(12)->helperText('Cannot exceed the duration in months.'),
+                TextInput::make('instalment_count')->label('Instalments')->numeric()->integer()->required()->minValue(1)->maxValue(36)->helperText('1–12 payments, or equal to the number of months for monthly payments. Cannot exceed the duration in months.'),
                 Textarea::make('note')->label('Note to the tenant')->rows(3)->maxLength(2000),
             ])
             ->action(fn (RenewalRequest $r, array $data) => Service::run(fn () => app(RenewalService::class)->counterOffer($r, auth()->user(),

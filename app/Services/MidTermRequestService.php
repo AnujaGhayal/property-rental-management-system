@@ -47,8 +47,8 @@ class MidTermRequestService
                 elseif (round((float) $p['new_annual_rent'], 2) === round((float) $rental->annual_rent, 2)) $e['payload.new_annual_rent'] = 'The proposed rent equals the current rent.';
                 break;
             case T::ChangePaymentPlan:
-                $n = (int) ($p['new_instalment_count'] ?? 0);
-                if ($n < 1 || $n > 12) $e['payload.new_instalment_count'] = 'Instalments must be between 1 and 12.';
+                $n = ($p['new_instalment_count'] ?? null) === 'monthly' ? 1 : (int) ($p['new_instalment_count'] ?? 0);   // 'monthly' is resolved against the remaining months when applied
+                if ($n < 1 || $n > InstalmentCalculator::MAX) $e['payload.new_instalment_count'] = 'Choose 1 to 12 instalments, or the monthly plan.';
                 break;
             case T::EarlyTermination:
                 if (empty($p['reason'])) $e['payload.reason'] = 'Give a reason for the early termination.';
@@ -128,7 +128,7 @@ class MidTermRequestService
             T::AddOccupant => 'add occupant '.($p['full_name'] ?? ''),
             T::RemoveOccupant => 'remove occupant #'.($p['occupant_id'] ?? ''),
             T::ChangeRent => 'annual rent changes to '.\App\Support\Money::format($p['new_annual_rent'] ?? 0),
-            T::ChangePaymentPlan => 'remaining balance re-planned into '.($p['new_instalment_count'] ?? '?').' instalment(s)',
+            T::ChangePaymentPlan => 'remaining balance re-planned into '.(($p['new_instalment_count'] ?? '?') === 'monthly' ? 'monthly payments' : ($p['new_instalment_count'] ?? '?').' instalment(s)'),
             T::EarlyTermination => 'tenancy ends early. '.($p['reason'] ?? ''),
             default => (string) ($p['terms_text'] ?? $r->details),
         };

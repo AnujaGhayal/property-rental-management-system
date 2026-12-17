@@ -30,7 +30,7 @@ class AmendmentApplier
                 'phone' => $c['phone'] ?? null, 'email' => $c['email'] ?? null, 'moved_in_on' => $eff->toDateString()]),
             MidTermRequestType::RemoveOccupant => Occupant::where('rental_id', $rental->id)->whereKey($c['occupant_id'] ?? 0)->update(['moved_out_on' => $eff->toDateString()]),
             MidTermRequestType::ChangeRent => $this->changeRent($rental, $eff, (string) $c['new_annual_rent']),
-            MidTermRequestType::ChangePaymentPlan => $this->instalments->replanRemaining($rental, $eff, (int) $c['new_instalment_count']),
+            MidTermRequestType::ChangePaymentPlan => $this->instalments->replanRemaining($rental, $eff, ($c['new_instalment_count'] ?? null) === 'monthly' ? 0 : (int) $c['new_instalment_count']),
             MidTermRequestType::EarlyTermination => app(RentalLifecycleService::class)->terminate($rental, $eff, null, 'Early termination agreed via amendment '.$amendment->reference),
             default => null, // change_terms / other: recorded in the signed amendment only
         };

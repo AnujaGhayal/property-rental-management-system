@@ -198,4 +198,25 @@ class MidtermRegistrationTest extends TestCase
         $this->assertFalse(Gate::forUser($this->makeUser(Role::Landlord))->allows('create', Rental::class));
         $this->assertFalse(Gate::forUser($this->makeUser(Role::Tenant))->allows('create', Rental::class));
     }
+
+    public function test_monthly_plan_creates_one_instalment_per_month_even_beyond_twelve(): void
+    {
+        [, , $unit] = $this->marketplace();
+        $tenant = $this->makeUser(\App\Enums\Role::Tenant);
+        $start = today()->subMonths(2);
+        $rental = $this->registerMidterm($unit, $tenant, null, ['original_start_date' => $start->toDateString(), 'end_date' => $start->copy()->addMonthsNoOverflow(24)->subDay()->toDateString(),
+            'payment_plan' => 'monthly', 'instalment_count' => 1]);
+        $this->assertSame(24, $rental->instalments()->count());
+        $this->assertSame(24, $rental->instalment_count);
+        $this->assertSame(240000.0, round($rental->instalments()->sum('amount'), 2));
+    }
+
+    public function test_fixed_plan_over_twelve_instalments_is_still_refused(): void
+    {
+        [, , $unit] = $this->marketplace();
+        $tenant = $this->makeUser(\App\Enums\Role::Tenant);
+        $start = today()->subMonths(2);
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $this->registerMidterm($unit, $tenant, null, ['original_start_date' => $start->toDateString(), 'end_date' => $start->copy()->addMonthsNoOverflow(24)->subDay()->toDateString(), 'instalment_count' => 13]);
+    }
 }

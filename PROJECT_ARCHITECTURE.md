@@ -36,7 +36,7 @@ No passwords. Registration and login both end in an OTP check (`OtpAuthControlle
 * **Renewal**: tenant request → approve / reject / info / counter-offer → *new* linked rental + renewal agreement (parent = previous agreement) → signatures. Previous rental/agreement untouched.
 * **Mid-term Request**: validated against rental status/dates at submission *and* approval → amendment agreement version → signatures → `AmendmentApplier` applies occupant/rent/plan/termination changes; parent version becomes `superseded`.
 * **Property submission** (tenant-proposed property): `PropertySubmissionService` – landlord approval via the standard approval page; approval creates Property + ownership + unit under the landlord (status `pending_verification`, then normal admin verification); both outcomes notify the tenant with the landlord's message.
-* **Payments**: instalments 1–12 (equal or explicit schedule); `PaymentService::payNow` simulates success/failure with locking, idempotency key and receipts. A real gateway would be added as an adapter behind `PaymentService::payNow` (nothing real is implemented).
+* **Payments**: instalments: Fixed plan 1–12, or Monthly plan = one per month for any term (`InstalmentCalculator::validCount/countFor/planLabel`; monthly is derived from count == months, no extra column); `PaymentService::payNow` simulates success/failure with locking, idempotency key and receipts. A real gateway would be added as an adapter behind `PaymentService::payNow` (nothing real is implemented).
 
 ## Files
 Private disk (`storage/app/private/uploads`), never web-served. `GET /attachments/{id}` authorises through `AttachmentPolicy`, which delegates to the policy of the owning record. Uploads are restricted by type/size in the forms.

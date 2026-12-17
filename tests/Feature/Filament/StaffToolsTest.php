@@ -196,6 +196,22 @@ class StaffToolsTest extends TestCase
         $this->assertNotContains(\App\Filament\RelationManagers\AttachmentsRelationManager::class, \App\Filament\Resources\Properties\PropertyResource::getRelations());
     }
 
+    public function test_midterm_wizard_asks_fixed_or_monthly_and_monthly_generates_one_row_per_month(): void
+    {
+        [, , $unit] = $this->marketplace();
+        $tenant = $this->makeUser(Role::Tenant);
+        $this->actingAs($this->admin());
+        $start = today()->subMonths(6)->startOfMonth();
+        $base = ['property_id' => $unit->property_id, 'unit_id' => $unit->id, 'tenant_id' => $tenant->id, 'original_start_date' => $start->toDateString(),
+            'end_date' => $start->copy()->addMonthsNoOverflow(18)->subDay()->toDateString(), 'annual_rent' => '120000', 'security_deposit' => '6000'];
+        $c = Livewire::test(\App\Filament\Resources\Rentals\Pages\CreateRental::class)->fillForm($base + ['payment_plan' => 'monthly'])
+            ->goToNextWizardStep()->goToNextWizardStep()->assertHasNoFormErrors();
+        $this->assertCount(18, $c->get('data.schedule'));
+        $c = Livewire::test(\App\Filament\Resources\Rentals\Pages\CreateRental::class)->fillForm($base + ['payment_plan' => 'fixed', 'instalment_count' => 3])
+            ->goToNextWizardStep()->goToNextWizardStep()->assertHasNoFormErrors();
+        $this->assertCount(3, $c->get('data.schedule'));
+    }
+
     public function test_role_switcher_shows_only_for_accounts_with_several_roles(): void
     {
         $single = $this->makeUser(Role::Tenant);

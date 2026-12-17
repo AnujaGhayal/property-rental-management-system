@@ -227,4 +227,13 @@ class NewRentalTest extends TestCase
         $this->expectException(ValidationException::class);
         $this->apply();
     }
+
+    public function test_application_can_choose_monthly_payments_for_any_duration(): void
+    {
+        $a = $this->apply(null, ['duration_months' => 18, 'payment_plan' => 'monthly', 'instalment_count' => 1]);
+        $this->assertSame(18, $a->instalment_count);
+        $this->assertSame('Monthly (18 payments)', \App\Services\InstalmentCalculator::planLabel($a->instalment_count, $a->duration_months));
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $this->apply($this->makeUser(Role::Tenant), ['duration_months' => 18, 'instalment_count' => 13]);   // a fixed plan stays 1–12
+    }
 }

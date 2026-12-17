@@ -198,4 +198,17 @@ class MidTermRequestTest extends TestCase
             $this->assertTrue(AuditLog::where('action', $action)->exists(), "missing audit: $action");
         }
     }
+
+    public function test_change_payment_plan_to_monthly_makes_one_payment_per_remaining_month(): void
+    {
+        $eff = today()->addDay();
+        $before = $this->rental->instalments()->where('status', 'scheduled')->whereDate('due_date', '>=', $eff)->sum('amount');
+        $r = $this->req('change_payment_plan', ['new_instalment_count' => 'monthly'], ['effective_date' => $eff->toDateString()]);
+        $this->approveAndSign($r);
+        $revised = $this->rental->refresh()->instalments()->where('label', 'like', 'Revised%')->get();
+        $months = max(1, (int) ceil($eff->copy()->startOfDay()->floatDiffInMonths($this->rental->end_date->copy()->addDay())));
+        $this->assertGreaterThan(1, $revised->count());
+        $this->assertCount($months, $revised);
+        $this->assertEquals((float) $before, round($revised->sum('amount'), 2));
+    }
 }

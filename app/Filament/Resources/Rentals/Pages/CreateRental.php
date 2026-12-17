@@ -163,7 +163,12 @@ class CreateRental extends CreateRecord
             TextInput::make('security_deposit')->label('Security deposit')->numeric()->required()->minValue(0)->step(0.01)->default(0)->prefix($cur),
             Placeholder::make('contract_total')->label('Contract total for the period')
                 ->content(fn (Get $get) => ($t = MidtermMath::contractTotal($get('original_start_date'), $get('end_date'), $get('annual_rent'))) ? ToolsKit::money($t) : '—'),
-            Select::make('instalment_count')->label('Number of instalments')->required()->native(false)->default(1)->live()
+            \Filament\Forms\Components\Radio::make('payment_plan')->label('How is the tenant paying the rent?')->required()->inline()->live()->default('fixed')
+                ->options(['fixed' => 'Fixed instalments (choose 1–12 payments)', 'monthly' => 'Monthly (one payment every month of the term)'])
+                ->afterStateUpdated(fn (Set $set) => $set('schedule', []))->columnSpanFull(),
+            Placeholder::make('monthly_info')->label('Monthly payments')->visible(fn (Get $get) => $get('payment_plan') === 'monthly')
+                ->content(fn (Get $get) => ($m = MidtermMath::months($get('original_start_date'), $get('end_date'))) ? $m.' monthly payments, one on the same day of each month.' : 'Enter the start and end dates first.'),
+            Select::make('instalment_count')->label('Number of instalments')->required(fn (Get $get) => $get('payment_plan') !== 'monthly')->visible(fn (Get $get) => $get('payment_plan') !== 'monthly')->native(false)->default(1)->live()
                 ->options(collect(range(1, 12))->mapWithKeys(fn ($n) => [$n => $n === 1 ? '1 (single payment)' : "$n instalments"])->all())
                 ->rules([fn (Get $get) => function (string $a, $v, \Closure $fail) use ($get) {
                     $m = MidtermMath::months($get('original_start_date'), $get('end_date'));
@@ -191,7 +196,8 @@ class CreateRental extends CreateRecord
             return null;
         }
         try {
-            $rows = app(InstalmentCalculator::class)->generate($get('original_start_date'), $months, (string) $get('annual_rent'), (int) $get('instalment_count'));
+            $rows = app(InstalmentCalculator::class)->generate($get('original_start_date'), $months, (string) $get('annual_rent'),
+                \App\Services\InstalmentCalculator::countFor($get('payment_plan'), $months, (int) $get('instalment_count')));
         } catch (\InvalidArgumentException $e) {
             if ($notify) Notification::make()->danger()->title($e->getMessage())->send();
 
@@ -277,6 +283,7 @@ class CreateRental extends CreateRecord
                 'annual_rent' => $data['annual_rent'] ?? null,
                 'security_deposit' => $data['security_deposit'] ?? 0,
                 'instalment_count' => $data['instalment_count'] ?? 1,
+                'payment_plan' => $data['payment_plan'] ?? 'fixed',
                 'schedule' => MidtermMath::scheduleRows((array) ($data['schedule'] ?? [])) ?: null,
                 'agreement_documents' => array_values(array_filter((array) ($data['agreement_documents'] ?? []))),
                 'notes' => $data['notes'] ?? null,

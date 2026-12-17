@@ -58,8 +58,8 @@ class RentalService
 
         $schedule = $data['schedule'] ?? null;
         if (! $schedule) {
-            $n = (int) ($data['instalment_count'] ?? 1);
-            if ($n < 1 || $n > 12 || $n > $months) throw ValidationException::withMessages(['instalment_count' => 'Instalments must be between 1 and 12 and not exceed the number of months.']);
+            $n = InstalmentCalculator::countFor($data['payment_plan'] ?? null, $months, (int) ($data['instalment_count'] ?? 1));
+            if (! InstalmentCalculator::validCount($n, $months)) throw ValidationException::withMessages(['instalment_count' => 'Choose 1 to 12 instalments (not more than the months), or the monthly plan.']);
             $schedule = $this->calc->generate($start, $months, $rent, $n);
         }
         $schedule = array_values($schedule);

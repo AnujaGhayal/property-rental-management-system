@@ -138,8 +138,8 @@ class MidTermRequestResource extends Resource
                     return Ui::kv(['Months remaining' => $months, 'Unpaid instalments' => $open, 'Current instalments' => $r->instalment_count]);
                 }),
                 Select::make('payload.new_instalment_count')->label('New number of instalments')->required($isType('change_payment_plan'))
-                    ->options(collect(range(1, 12))->mapWithKeys(fn ($n) => [$n => $n === 1 ? '1 (pay the balance at once)' : "$n instalments"])->all())
-                    ->helperText('Applies to the remaining balance. It cannot exceed the months remaining.'),
+                    ->options(['monthly' => 'Monthly (one payment per remaining month)'] + collect(range(1, 12))->mapWithKeys(fn ($n) => [$n => $n === 1 ? '1 (pay the balance at once)' : "$n instalments"])->all())
+                    ->helperText('Applies to the remaining balance. Fixed plans cannot exceed the months remaining.'),
             ]),
             Section::make('Early termination')->visible($isType('early_termination'))->schema([
                 Html::make(Ui::note('Early termination is handled separately from normal expiry. The landlord must accept it, an amendment agreement is signed, and unpaid amounts or deposit deductions may apply. Your preferred last day is the effective date above.', 'warning')),

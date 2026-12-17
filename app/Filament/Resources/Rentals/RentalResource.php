@@ -118,7 +118,7 @@ class RentalResource extends Resource
                 TextEntry::make('duration_months')->label('Duration')->suffix(' months'),
                 TextEntry::make('annual_rent')->label('Annual rent')->formatStateUsing($money),
                 TextEntry::make('security_deposit')->label('Security deposit')->formatStateUsing($money),
-                TextEntry::make('instalment_count')->label('Instalments'),
+                TextEntry::make('instalment_count')->label('Payment plan')->formatStateUsing(fn ($state, $record) => \App\Services\InstalmentCalculator::planLabel((int) $state, (int) $record->duration_months)),
                 TextEntry::make('deposit_received_at')->label('Deposit received')->dateTime('d M Y')->placeholder('Not yet'),
                 TextEntry::make('move_in_confirmed_at')->label('Move-in confirmed')->dateTime('d M Y')->placeholder('Not yet'),
                 TextEntry::make('termination_effective_date')->label('Terminated effective')->date('d M Y')->visible(fn (Rental $r) => $r->termination_effective_date !== null),

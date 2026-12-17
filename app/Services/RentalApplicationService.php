@@ -34,12 +34,11 @@ class RentalApplicationService
 
         $start = Carbon::parse($data['desired_start_date'] ?? null)->startOfDay();
         $months = (int) ($data['duration_months'] ?? 12);
-        $count = (int) ($data['instalment_count'] ?? 1);
+        $count = InstalmentCalculator::countFor($data['payment_plan'] ?? null, $months, (int) ($data['instalment_count'] ?? 1));
         $errors = [];
         if ($start->lt(today())) $errors['desired_start_date'] = 'The start date cannot be in the past.';
         if ($months < 1 || $months > $this->settings->int('max_duration_months')) $errors['duration_months'] = 'Duration must be between 1 and '.$this->settings->int('max_duration_months').' months.';
-        if ($count < 1 || $count > 12) $errors['instalment_count'] = 'Instalments must be between 1 and 12.';
-        elseif ($count > max(1, $months)) $errors['instalment_count'] = 'Instalments cannot exceed the number of months.';
+        if ($months >= 1 && ! InstalmentCalculator::validCount($count, $months)) $errors['instalment_count'] = 'Choose 1 to 12 instalments (not more than the months), or the monthly plan.';
         if (($data['occupants_count'] ?? 1) < 1) $errors['occupants_count'] = 'At least one occupant is required.';
         if ($errors) throw ValidationException::withMessages($errors);
 

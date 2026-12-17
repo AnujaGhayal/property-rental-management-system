@@ -181,4 +181,10 @@ class RenewalTest extends TestCase
         $this->assertSame(RequestStatus::Rejected, $req->refresh()->status);
         $this->assertSame(1, Rental::count());
     }
+
+    public function test_renewal_can_be_monthly(): void
+    {
+        $r = $this->submit(['duration_months' => 24, 'payment_plan' => 'monthly', 'proposed_instalment_count' => 1]);
+        $this->assertSame(24, $r->proposed_instalment_count);
+    }
 }

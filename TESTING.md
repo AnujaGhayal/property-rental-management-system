@@ -20,7 +20,7 @@ PHPUnit 12 against a real MySQL database (`prms_test`, created by `scripts/dev-s
 | Filament UI | `tests/Feature/Filament/*` | every resource/page per role, role scoping, forms & actions (Midterm wizard, Pay Now, counter-offer, verification, settings/permissions), 403/404 for other roles |
 
 ## Result of the last full run
-`vendor/bin/phpunit` → **275 tests, 2061 assertions, all passed** (about 126 s).
+`vendor/bin/phpunit` → **283 tests, 2112 assertions, all passed** (about 126 s).
 
 ## Manual end-to-end checks performed (live server, real MailHog)
 * OTP e-mail arrives in MailHog; login completes for all four roles; role-restricted URLs return 403 for other roles.

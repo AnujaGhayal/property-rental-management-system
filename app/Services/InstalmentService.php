@@ -54,8 +54,9 @@ class InstalmentService
         $open = $rental->instalments()->where('status', InstalmentStatus::Scheduled->value)->whereDate('due_date', '>=', $from)->get();
         if ($open->isEmpty()) throw ValidationException::withMessages(['instalments' => 'There are no unpaid instalments left to re-plan.']);
         $months = max(1, (int) ceil($from->copy()->startOfDay()->floatDiffInMonths($rental->end_date->copy()->addDay())));
-        if ($count < 1 || $count > 12 || $count > $months) {
-            throw ValidationException::withMessages(['instalments' => "Only {$months} month(s) remain; choose at most ".min(12, $months).' instalments.']);
+        if ($count === 0) $count = $months;   // 0 = monthly plan: one payment per remaining month
+        if (! InstalmentCalculator::validCount($count, $months)) {
+            throw ValidationException::withMessages(['instalments' => "Only {$months} month(s) remain; choose at most ".min(12, $months).' instalments, or the monthly plan.']);
         }
         $balance = $open->sum(fn ($i) => Money::toCents($i->amount));
         $startSeq = (int) $rental->instalments()->max('sequence');

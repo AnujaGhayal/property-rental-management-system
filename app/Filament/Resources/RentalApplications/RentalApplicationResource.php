@@ -122,14 +122,16 @@ class RentalApplicationResource extends Resource
                     ->afterStateUpdated(function ($state, Get $get, Set $set) {
                         if ((int) $get('instalment_count') > (int) $state) $set('instalment_count', (int) $state);
                     }),
-                Select::make('instalment_count')->label('Number of instalments')->required()->live()->default(1)
+                \Filament\Forms\Components\Radio::make('payment_plan')->label('Payment plan')->required()->inline()->live()->default('fixed')
+                    ->options(['fixed' => 'Fixed instalments (choose 1–12)', 'monthly' => 'Monthly (one payment every month)'])->columnSpanFull(),
+                Select::make('instalment_count')->label('Number of instalments')->required(fn (Get $get) => $get('payment_plan') !== 'monthly')->visible(fn (Get $get) => $get('payment_plan') !== 'monthly')->live()->default(1)
                     ->options(fn (Get $get) => collect(range(1, 12))->filter(fn ($n) => $n <= max(1, (int) $get('duration_months')))->mapWithKeys(fn ($n) => [$n => $n === 1 ? '1 (pay in full)' : "$n instalments"])->all())
                     ->helperText('Cannot exceed the number of months. The first instalment is due on the start date.'),
                 Html::make(function (Get $get) {
                     $u = static::unitOf($get);
-                    if (! $u || ! $get('desired_start_date') || ! $get('duration_months') || ! $get('instalment_count')) return Ui::note('Choose a unit, start date, duration and instalments to preview the payment schedule.');
+                    if (! $u || ! $get('desired_start_date') || ! $get('duration_months') || ($get('payment_plan') !== 'monthly' && ! $get('instalment_count'))) return Ui::note('Choose a unit, start date, duration and instalments to preview the payment schedule.');
                     try {
-                        $rows = app(InstalmentCalculator::class)->generate(Carbon::parse($get('desired_start_date')), (int) $get('duration_months'), $u->annual_rent, (int) $get('instalment_count'));
+                        $rows = app(InstalmentCalculator::class)->generate(Carbon::parse($get('desired_start_date')), (int) $get('duration_months'), $u->annual_rent, InstalmentCalculator::countFor($get('payment_plan'), (int) $get('duration_months'), (int) $get('instalment_count')));
                     } catch (\Throwable) {
                         return Ui::note('The selected terms are not valid (instalments cannot exceed the number of months).', 'warning');
                     }
@@ -164,7 +166,7 @@ class RentalApplicationResource extends Resource
                 TextEntry::make('unit.full_label')->label('Unit'),
                 TextEntry::make('desired_start_date')->label('Desired start')->date('d M Y'),
                 TextEntry::make('duration_months')->label('Duration')->suffix(' months'),
-                TextEntry::make('instalment_count')->label('Instalments'),
+                TextEntry::make('instalment_count')->label('Payment plan')->formatStateUsing(fn ($state, $record) => InstalmentCalculator::planLabel((int) $state, (int) $record->duration_months)),
                 TextEntry::make('occupants_count')->label('Occupants'),
                 TextEntry::make('has_pets')->label('Pets')->formatStateUsing(fn ($state) => $state ? 'Yes' : 'No'),
                 TextEntry::make('unit.annual_rent')->label('Annual rent')->formatStateUsing(fn ($state) => Money::format($state)),

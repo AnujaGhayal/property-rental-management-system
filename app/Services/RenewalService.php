@@ -46,11 +46,11 @@ class RenewalService
 
         $start = Carbon::parse($data['proposed_start_date'])->startOfDay();
         $months = (int) $data['duration_months'];
-        $count = (int) $data['proposed_instalment_count'];
+        $count = InstalmentCalculator::countFor($data['payment_plan'] ?? null, $months, (int) ($data['proposed_instalment_count'] ?? 1));
         $errors = [];
         if ($start->lte($rental->end_date)) $errors['proposed_start_date'] = 'The renewal must start after the current agreement ends ('.$rental->end_date->format('d M Y').').';
         if ($months < 1 || $months > $this->settings->int('max_duration_months')) $errors['duration_months'] = 'Invalid duration.';
-        if ($count < 1 || $count > 12 || $count > max(1, $months)) $errors['proposed_instalment_count'] = 'Instalments must be between 1 and 12 and not exceed the number of months.';
+        if ($months >= 1 && ! InstalmentCalculator::validCount($count, $months)) $errors['proposed_instalment_count'] = 'Choose 1 to 12 instalments (not more than the months), or the monthly plan.';
         if ((float) ($data['proposed_annual_rent'] ?? 0) <= 0) $errors['proposed_annual_rent'] = 'Rent must be greater than zero.';
         if ((float) ($data['proposed_security_deposit'] ?? -1) < 0) $errors['proposed_security_deposit'] = 'The deposit cannot be negative.';
         if ($errors) throw ValidationException::withMessages($errors);
@@ -107,8 +107,8 @@ class RenewalService
         if (! in_array($req->status, [RequestStatus::Submitted, RequestStatus::InfoRequested], true)) throw ValidationException::withMessages(['renewal' => 'This request can no longer be countered.']);
         $months = (int) ($terms['duration_months'] ?? 0);
         $start = Carbon::parse($terms['start_date'] ?? $req->proposed_start_date)->startOfDay();
-        $count = (int) ($terms['instalment_count'] ?? $req->proposed_instalment_count);
-        if ($months < 1 || (float) ($terms['annual_rent'] ?? 0) <= 0 || $count < 1 || $count > 12 || $count > $months) throw ValidationException::withMessages(['counter' => 'Counter-offer terms are invalid.']);
+        $count = InstalmentCalculator::countFor($terms['payment_plan'] ?? null, $months, (int) ($terms['instalment_count'] ?? $req->proposed_instalment_count));
+        if ($months < 1 || (float) ($terms['annual_rent'] ?? 0) <= 0 || ! InstalmentCalculator::validCount($count, $months)) throw ValidationException::withMessages(['counter' => 'Counter-offer terms are invalid.']);
         if ($start->lte($req->rental->end_date)) throw ValidationException::withMessages(['start_date' => 'Counter start date must follow the current agreement.']);
 
         return DB::transaction(function () use ($req, $landlord, $terms, $note, $months, $start, $count) {
