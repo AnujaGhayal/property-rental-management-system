@@ -1,14 +1,14 @@
 @php($held = $user->heldRoles())
 @if (count($held) > 1)
-    <div class="flex items-center gap-1 text-sm" data-role-switcher>
-        <span class="hidden sm:inline text-gray-500 dark:text-gray-400">Acting as</span>
+    <div data-role-switcher style="display:flex;align-items:center;gap:6px;margin-right:10px;font-size:12px;white-space:nowrap;">
+        <span style="color:#6b7280;">Acting as</span>
         @foreach ($held as $r)
             @if ($r === $user->primaryRole())
-                <span class="rounded-full bg-primary-600 px-3 py-1 text-xs font-semibold text-white">{{ $r->getLabel() }}</span>
+                <span style="background:#2563eb;color:#fff;border-radius:9999px;padding:3px 12px;font-weight:600;">{{ $r->getLabel() }}</span>
             @else
-                <form method="POST" action="{{ route('role.switch', $r->value) }}">
+                <form method="POST" action="{{ route('role.switch', $r->value) }}" style="margin:0;">
                     @csrf
-                    <button type="submit" class="rounded-full border border-gray-300 px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100 dark:border-white/20 dark:text-gray-200 dark:hover:bg-white/10" title="Switch to {{ $r->getLabel() }}">Switch to {{ $r->getLabel() }}</button>
+                    <button type="submit" title="Switch to {{ $r->getLabel() }}" style="border:1px solid #9ca3af;color:#374151;background:transparent;border-radius:9999px;padding:3px 12px;font-weight:500;cursor:pointer;">Switch to {{ $r->getLabel() }}</button>
                 </form>
             @endif
         @endforeach
