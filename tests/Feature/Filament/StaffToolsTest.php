@@ -184,7 +184,7 @@ class StaffToolsTest extends TestCase
     public function test_notifications_are_reached_from_the_bell_not_the_sidebar_and_menu_shows_role_and_email(): void
     {
         $admin = $this->admin();
-        $this->actingAs($admin)->get('/portal')->assertOk()->assertSee('aria-label="Notifications"', false)->assertSee($admin->email)->assertSee('Admin');
+        $this->actingAs($admin)->get('/portal')->assertOk()->assertSee('aria-label="Notifications"', false)->assertSee($admin->email)->assertSee('Admin')->assertSee('Name - ', false)->assertSee('Email - ', false)->assertSee('Role - ', false);
         $this->get('/portal/notifications')->assertOk();            // page still exists
         $this->assertFalse(\App\Filament\Resources\NotificationLogs\NotificationLogResource::shouldRegisterNavigation());
     }
