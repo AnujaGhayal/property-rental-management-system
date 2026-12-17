@@ -67,3 +67,163 @@ approval_requests (polymorphic subject) · notification_logs · audit_logs (poly
 * **Reservation**: `units.status=reserved` + `rental_applications.reservation_expires_at`; released by `prms:expire-reservations`.
 * **Uniqueness**: user email/phone, unit number per property/building, payment reference/receipt number/idempotency key, approval token hash, agreement reference.
 * **Foreign keys** use `restrict` for financial/legal history (rentals, agreements, instalments) and `cascade`/`null on delete` for dependent profile/detail/log data.
+
+## Diagrams
+
+The diagrams use [Mermaid](https://mermaid.js.org/). They render on GitHub and in the VS Code Markdown preview (install the "Markdown Preview Mermaid Support" extension if you see plain text).
+
+### 1. Entity-relationship diagram (main tables)
+
+```mermaid
+erDiagram
+    users ||--o| user_profiles : has
+    users ||--o| landlord_details : "landlord profile"
+    users ||--o| tenant_details : "tenant profile"
+    users ||--o{ properties : "owns (landlord)"
+    properties ||--o{ property_ownerships : "title deed"
+    properties ||--o{ buildings : contains
+    properties ||--o{ units : contains
+    buildings |o--o{ units : "optional"
+    units ||--o{ rental_applications : "applied for"
+    users ||--o{ rental_applications : "tenant applies"
+    units ||--o{ rentals : "let as"
+    users ||--o{ rentals : "tenant / landlord"
+    rental_applications |o--o| rentals : "accepted into"
+    rentals |o--o| rentals : "previous_rental_id (renewal chain)"
+    rentals ||--o{ instalments : "payment schedule"
+    instalments ||--o{ payments : "paid by"
+    rentals ||--o{ occupants : houses
+    rentals ||--o{ agreements : "versions"
+    agreements ||--o{ agreement_amendments : "changed by"
+    rentals ||--o{ renewal_requests : "renewal asked"
+    rentals ||--o{ mid_term_requests : "change asked"
+    mid_term_requests ||--o| agreement_amendments : produces
+    users ||--o{ property_submissions : "tenant suggests"
+    property_submissions |o--o| properties : "approved into"
+```
+
+### 2. Who can see what (ownership chain)
+
+```mermaid
+flowchart LR
+    L[Landlord user] -->|owner_id| P[Property]
+    P --> B[Building optional]
+    P --> U[Unit]
+    B --> U
+    U --> R[Rental]
+    R --> I[Instalments]
+    I --> PM[Payments]
+    L -. "sees only records on this chain" .-> R
+    T[Tenant user] -->|tenant_id| R
+    T -. "sees only own rentals" .-> R
+    S[Admin / Superadmin] -. "sees all, limited by permissions" .-> P
+```
+
+### 3. New Rental flow (application to active tenancy)
+
+```mermaid
+flowchart TD
+    A[Tenant or staff on behalf: rental application] --> B{Unit available and property verified?}
+    B -- no --> X[Refused]
+    B -- yes --> C[Unit reserved, approval sent to landlord]
+    C --> D{Landlord decision}
+    D -- request info --> E[Tenant replies] --> C
+    D -- reject --> F[Application rejected, reservation released]
+    D -- accept --> G[Rental created: pending_agreement + instalment schedule]
+    D -- no answer in time --> H[Expired, reservation released]
+    G --> I[Agreement generated version 1]
+    I --> J{Tenant and landlord both sign?}
+    J -- yes --> K[Rental pending_start, agreement locked]
+    K --> L{Start date reached AND deposit received?}
+    L -- yes --> M[Rental active, unit occupied]
+    L -- not yet --> K
+    M --> N{End of term}
+    N -- renewal accepted --> O[Renewed: new rental linked by previous_rental_id]
+    N -- no renewal --> P[Expired, unit available again]
+    M --> Q[Early termination via mid-term request] --> R[Terminated]
+```
+
+### 4. Midterm (registering an existing rental)
+
+```mermaid
+flowchart TD
+    A[Admin: Register Midterm rental] --> B[Pick or add Property / Building / Unit / Tenant]
+    B --> C[Start date, end date whole months, rent, deposit]
+    C --> D{Payment plan}
+    D -- Fixed --> E[Choose 1 to 12 instalments]
+    D -- Monthly --> F[One instalment per month of the term]
+    E --> G[Schedule generated]
+    F --> G
+    G --> H[Past due dates pre-filled as paid in full]
+    H --> I[Review and edit rows]
+    I --> J{Overlaps another rental of the unit?}
+    J -- yes --> X[Refused]
+    J -- no --> K[Rental saved, agreement flow continues]
+```
+
+### 5. Payment plan: Fixed or Monthly
+
+```mermaid
+flowchart TD
+    A[Term of N months] --> B{Payment plan}
+    B -- Fixed --> C[Choose count between 1 and 12, not more than N]
+    B -- Monthly --> D[count = N, any term up to the maximum duration]
+    C --> E[Equal split, leftover cents on the earliest instalments]
+    D --> E
+    E --> F[instalments rows, sum equals contract total exactly]
+    F --> G["Shown as Monthly (N payments) when count = N, otherwise N instalments"]
+```
+
+### 6. Approval flow (used for every decision)
+
+```mermaid
+flowchart TD
+    A[Action needs a decision] --> B[approval_requests row, status pending]
+    B --> C[Email / SMS with secure link, token stored hashed]
+    C --> D[Approver signs in with OTP and opens the page]
+    D --> E{Decision}
+    E -- approve --> F[approved: workflow continues]
+    E -- reject --> G[rejected]
+    E -- request info --> H[info_requested: requester answers, new pending approval]
+    E -- counter-offer --> I[counteroffered: requester accepts or declines]
+    B --> J{Expiry reached}
+    J --> K[expired]
+    L[Admin intervention with written reason] --> E
+    F --> M[audit_logs and notification_logs written]
+    G --> M
+```
+
+### 7. Mid-term request and amendment
+
+```mermaid
+flowchart TD
+    A[Tenant or staff on behalf: mid-term request] --> B{Type}
+    B -- add or remove occupant --> C
+    B -- change rent / payment plan --> C
+    B -- early termination --> C
+    B -- change terms / other --> C
+    C[Landlord approval] --> D{Accepted?}
+    D -- no --> X[Rejected or withdrawn]
+    D -- yes --> E[agreement_amendments row + new agreement version kind=amendment]
+    E --> F{Both parties sign}
+    F -- yes --> G[Change applied: occupants, instalments rescaled or re-planned, or termination]
+    G --> H[Previous agreement version marked superseded, kept with its hash]
+```
+
+### 8. Rental status lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending_agreement
+    pending_agreement --> pending_start: agreement signed by both
+    pending_agreement --> cancelled: withdrawn or refused
+    pending_start --> active: start date reached and deposit received
+    pending_start --> cancelled
+    active --> expired: end date passed, no renewal
+    active --> renewed: renewal rental takes over
+    active --> terminated: early termination takes effect
+    expired --> [*]
+    renewed --> [*]
+    terminated --> [*]
+    cancelled --> [*]
+```
