@@ -253,15 +253,12 @@ class OtpAuthTest extends TestCase
         $admin = $this->makeUser(\App\Enums\Role::Admin, ['email' => 'staff@test.local']);
         $this->get('/login')->assertOk()->assertSee('Superadmin')->assertSee('Admin')->assertSee('Landlord')->assertSee('Tenant');
 
-        // wrong choice: a valid code is not enough, the account is an Admin account
-        $this->post('/login/send', ['identifier' => 'staff@test.local', 'login_as' => 'tenant'])->assertRedirect(route('login.verify'));
-        $this->post('/login/verify', ['code' => $this->capturedEmailCode()])->assertRedirect(route('login'))->assertSessionHasErrors('identifier');
-        $this->assertGuest();
-
-        // right choice
-        $this->travel(2)->minutes();
-        $this->post('/login/send', ['identifier' => 'staff@test.local', 'login_as' => 'superadmin'])->assertRedirect(route('login.verify'));
-        $this->post('/login/verify', ['code' => $this->capturedEmailCode()])->assertRedirect(route('login'))->assertSessionHasErrors('identifier'); // an Admin is not a Superadmin
+        // wrong choice: refused immediately when asking for the code; no code is sent and the real role is not revealed
+        $this->post('/login/send', ['identifier' => 'staff@test.local', 'login_as' => 'tenant'])->assertSessionHasErrors('identifier');
+        Mail::assertNothingSent();
+        $this->assertStringNotContainsString('Admin', session('errors')->first('identifier'));
+        $this->post('/login/send', ['identifier' => 'staff@test.local', 'login_as' => 'superadmin'])->assertSessionHasErrors('identifier'); // an Admin is not a Superadmin
+        Mail::assertNothingSent();
         $this->assertGuest();
 
         $this->travel(4)->minutes();

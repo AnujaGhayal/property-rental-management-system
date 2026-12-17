@@ -41,7 +41,8 @@ trait PersistsUserExtras
         $extras = [
             'roles' => $roles, 'changing' => $changing,
             'profile' => Arr::only((array) ($data['profile'] ?? []), ['date_of_birth', 'gender', 'nationality', 'id_type', 'id_number', 'id_expiry_date', 'address_line', 'city', 'country', 'emergency_contact_name', 'emergency_contact_phone']),
-            'landlord' => Arr::except((array) ($data['landlord'] ?? []), ['documents']),
+            'landlord' => Arr::except((array) ($data['landlord'] ?? []), ['documents', 'mark_verified']),
+            'markVerified' => (bool) Arr::get($data, 'landlord.mark_verified', false) && ! $record && \App\Filament\Support\ToolsKit::can('landlords.verify', $actor),
             'documents' => array_values(array_filter((array) Arr::get($data, 'landlord.documents', []))),
             'tenant' => (array) ($data['tenant'] ?? []),
         ];
@@ -70,6 +71,10 @@ trait PersistsUserExtras
         if ($profile) $user->profile()->updateOrCreate([], $x['profile']);
         if (in_array(Role::Landlord->value, $x['roles'], true)) {
             $detail = $user->landlordDetail()->updateOrCreate([], $x['landlord'] ?: ['ownership_type' => 'individual']);
+            if ($x['markVerified']) {
+                $detail->update(['verification_status' => \App\Enums\VerificationStatus::Verified, 'verified_by' => auth()->id(), 'verified_at' => now()]);
+                Audit::log('landlord.verified_on_creation', $user, null, ['by' => auth()->id()]);
+            }
             if ($x['documents']) app(AttachmentService::class)->attachStored($detail, $x['documents'], 'documents', auth()->user());
         }
         if (in_array(Role::Tenant->value, $x['roles'], true)) {

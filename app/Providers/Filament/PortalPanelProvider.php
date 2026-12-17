@@ -42,6 +42,7 @@ class PortalPanelProvider extends PanelProvider
                     ->visible(fn () => (bool) auth()->user()?->holdsRole($r) && auth()->user()->primaryRole() !== $r)
                     ->url(fn () => route('role.switch', $r->value))->postToUrl(), \App\Enums\Role::cases()),
             ])
+            ->renderHook(\Filament\View\PanelsRenderHook::USER_MENU_BEFORE, fn () => auth()->check() ? view('filament.role-switcher', ['user' => auth()->user()]) : '')
             ->renderHook(\Filament\View\PanelsRenderHook::USER_MENU_BEFORE, fn () => auth()->check() ? view('filament.notification-bell', ['count' => \App\Filament\Resources\NotificationLogs\NotificationLogResource::unreadCount(), 'url' => \App\Filament\Resources\NotificationLogs\NotificationLogResource::getUrl()]) : '')
             ->renderHook(\Filament\View\PanelsRenderHook::USER_MENU_PROFILE_AFTER, fn () => auth()->user() ? view('filament.user-menu-identity', ['user' => auth()->user()]) : '')
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')

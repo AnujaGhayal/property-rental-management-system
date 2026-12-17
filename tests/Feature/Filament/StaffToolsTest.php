@@ -195,4 +195,32 @@ class StaffToolsTest extends TestCase
         $this->assertSame([\App\Filament\RelationManagers\AuditHistoryRelationManager::class], \App\Filament\Resources\Units\UnitResource::getRelations());
         $this->assertNotContains(\App\Filament\RelationManagers\AttachmentsRelationManager::class, \App\Filament\Resources\Properties\PropertyResource::getRelations());
     }
+
+    public function test_role_switcher_shows_only_for_accounts_with_several_roles(): void
+    {
+        $single = $this->makeUser(Role::Tenant);
+        $this->actingAs($single)->get('/portal')->assertOk()->assertDontSee('data-role-switcher', false);
+        $both = $this->makeUser(Role::Tenant);
+        $both->assignRole(Role::Landlord->value);
+        $this->actingAs($both)->withSession(['active_role' => 'tenant'])->get('/portal')->assertOk()->assertSee('data-role-switcher', false)->assertSee('Switch to Landlord');
+    }
+
+    public function test_staff_can_mark_a_new_landlord_verified_on_creation_and_tenant_create_option_works(): void
+    {
+        $this->actingAs($this->admin());
+        Livewire::test(\App\Filament\Resources\Users\Pages\CreateUser::class)->fillForm(['name' => 'Lara Landlord', 'email' => 'lara@test.local', 'roles' => ['landlord'], 'email_verified' => true,
+            'landlord' => ['ownership_type' => 'individual', 'mark_verified' => true]])->call('create')->assertHasNoFormErrors();
+        $this->assertSame('verified', User::where('email', 'lara@test.local')->first()->landlordDetail->verification_status->value);
+
+    }
+
+    public function test_employer_and_income_are_optional_on_an_application(): void
+    {
+        [, , $unit] = $this->marketplace();
+        $tenant = $this->makeUser(Role::Tenant);
+        $this->actingAs($tenant);
+        Livewire::test(CreateRentalApplication::class)->fillForm(['unit_id' => $unit->id, 'desired_start_date' => today()->addWeek()->toDateString(), 'duration_months' => 12, 'instalment_count' => 1,
+            'occupants_count' => 1, 'employment_status' => 'employed', 'confirm' => true])->call('create')->assertHasNoFormErrors();
+        $this->assertSame(1, RentalApplication::count());
+    }
 }

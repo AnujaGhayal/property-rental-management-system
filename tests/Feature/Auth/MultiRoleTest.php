@@ -83,10 +83,8 @@ class MultiRoleTest extends TestCase
     {
         Mail::fake();
         $this->both();
-        $this->post('/login/send', ['identifier' => 'both@test.local', 'login_as' => 'admin'])->assertRedirect(route('login.verify'));
-        $code = null;
-        Mail::assertSent(OtpMail::class, function (OtpMail $m) use (&$code) { $code = $m->code; return true; });
-        $this->post('/login/verify', ['code' => $code])->assertRedirect(route('login'))->assertSessionHasErrors('identifier');
+        $this->post('/login/send', ['identifier' => 'both@test.local', 'login_as' => 'admin'])->assertSessionHasErrors('identifier');
+        Mail::assertNothingSent();
         $this->assertGuest();
     }
 

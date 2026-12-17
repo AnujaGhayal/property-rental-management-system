@@ -96,7 +96,9 @@ class RentalApplicationResource extends Resource
                 Select::make('unit_id')->label('Unit')->required()->searchable()->live()
                     ->default(fn () => request()->integer('unit') ?: null)
                     ->options(fn () => Unit::searchable()->with(['property', 'building'])->limit(300)->get()->mapWithKeys(fn (Unit $u) => [$u->id => $u->full_label.' — '.Money::format($u->annual_rent).'/yr'])->all())
-                    ->helperText('Only available units in verified properties are listed. Use "Search properties" to browse.')
+                    ->helperText(fn () => \App\Filament\Support\OnBehalf::staff()
+                        ? 'Only AVAILABLE units in VERIFIED properties are listed. A unit missing here is occupied, reserved, or its property is not verified yet — add or fix it under Properties / Units first. (Already-let flats are registered with “Register Midterm rental” instead.)'
+                        : 'Only available units in verified properties are listed. Use "Search properties" to browse.')
                     ->validationMessages(['required' => 'Please choose the unit you are applying for.']),
                 Html::make(function (Get $get) {
                     $u = static::unitOf($get);
@@ -142,9 +144,8 @@ class RentalApplicationResource extends Resource
                 Select::make('employment_status')->label('Employment status')->options(self::EMPLOYMENT)->required()->live()
                     ->validationMessages(['required' => 'Please tell the landlord about your employment.']),
                 TextInput::make('employer')->label('Employer')->maxLength(160)->visible(fn (Get $get) => in_array($get('employment_status'), ['employed', 'self_employed'], true))
-                    ->required(fn (Get $get) => $get('employment_status') === 'employed'),
-                TextInput::make('monthly_income')->label(fn (Get $get) => in_array($get('employment_status'), ['employed', 'self_employed'], true) ? 'Monthly income' : 'Monthly income / allowance / pension (optional)')->numeric()->minValue(0)->step(0.01)
-                    ->required(fn (Get $get) => in_array($get('employment_status'), ['employed', 'self_employed'], true))
+                    ->helperText('Optional.'),
+                TextInput::make('monthly_income')->label(fn (Get $get) => in_array($get('employment_status'), ['employed', 'self_employed'], true) ? 'Monthly income (optional)' : 'Monthly income / allowance / pension (optional)')->numeric()->minValue(0)->step(0.01)
                     ->prefix(app(SettingsService::class)->currency())->helperText('Shared only with the landlord and administrators.'),
                 Textarea::make('message')->label('Message to the landlord')->rows(4)->maxLength(2000)->columnSpanFull(),
             ]),

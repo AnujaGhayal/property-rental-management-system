@@ -154,6 +154,8 @@ class UserResource extends Resource
                 TextInput::make('landlord.bank_name')->label('Bank name')->maxLength(120),
                 TextInput::make('landlord.properties_owned_estimate')->label('Approx. number of properties owned')->numeric()->minValue(0)->maxValue(100000),
                 Textarea::make('landlord.about')->label('About')->rows(3)->maxLength(3000)->columnSpanFull(),
+                Toggle::make('landlord.mark_verified')->label('Mark this landlord as verified now')->visible(fn (?User $record) => $record === null && ToolsKit::can('landlords.verify', auth()->user()))
+                    ->helperText('Use this when you have already checked their documents. Otherwise leave off and use “Verify landlord” later.')->columnSpanFull(),
                 Placeholder::make('verification_notes')->label('Latest verification note')->columnSpanFull()
                     ->content(fn (?User $record) => $record?->landlordDetail?->verification_notes ?: '—')->visible(fn (?User $record) => $record !== null),
                 Placeholder::make('landlord_documents')->label('Documents on file')->columnSpanFull()->visible(fn (?User $record) => $record?->landlordDetail !== null)

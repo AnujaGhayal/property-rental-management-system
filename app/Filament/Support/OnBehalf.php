@@ -40,7 +40,23 @@ final class OnBehalf
             ->options(fn () => User::role(Role::Tenant->value)->where('status', 'active')->orderBy('name')->limit(50)->get()->mapWithKeys(fn (User $u) => [$u->id => $label($u)])->all())
             ->getOptionLabelUsing(fn ($value) => ($u = User::find($value)) ? $label($u) : null)
             ->afterStateUpdated(fn ($state, \Filament\Schemas\Components\Utilities\Set $set) => $set('rental_id', null))
-            ->helperText('The tenant is notified. The landlord still decides, and the tenant signs any agreement themselves.');
+            ->createOptionForm([
+                \Filament\Forms\Components\TextInput::make('name')->required()->minLength(3)->maxLength(160),
+                \Filament\Forms\Components\TextInput::make('email')->email()->maxLength(190)->unique('users', 'email')->requiredWithout('phone'),
+                \Filament\Forms\Components\TextInput::make('phone')->maxLength(30)->unique('users', 'phone')->requiredWithout('email')->helperText('E-mail or mobile (or both). The tenant signs in with a one-time code sent there.'),
+            ])->createOptionModalHeading('Add a tenant who has no account yet')
+            ->createOptionAction(fn ($action) => $action->visible(fn () => self::staff() && Viewer::can('tenants.manage')))
+            ->createOptionUsing(function (array $data) {
+                abort_unless(self::staff() && Viewer::can('tenants.manage'), 403);
+                $u = User::create(['name' => $data['name'], 'email' => $data['email'] ?? null, 'phone' => $data['phone'] ?? null, 'status' => 'active',
+                    'password' => \Illuminate\Support\Str::random(40), 'email_verified_at' => ! empty($data['email']) ? now() : null, 'phone_verified_at' => ! empty($data['phone']) ? now() : null]);
+                $u->assignRole(Role::Tenant->value);
+                \App\Models\TenantDetail::create(['user_id' => $u->id, 'household_size' => 1]);
+                Audit::log('user.created_on_behalf_flow', $u, null, ['role' => 'tenant', 'by' => auth()->id()]);
+
+                return $u->getKey();
+            })
+            ->helperText('The tenant is notified. The landlord still decides, and the tenant signs any agreement themselves. Not listed? Use the + to add them.');
     }
 
     /** The tenant a form is currently about: the picked tenant for staff, otherwise the signed-in tenant. */

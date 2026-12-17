@@ -49,9 +49,13 @@ Rental: pending agreement → pending start → active → expired / renewed / t
 - Approvers (landlords, admins) are already signed in with a one-time code, so approving no longer asks for a second code. To require it again set `PRMS_APPROVAL_OTP=true` in `.env`.
 - If a sign-in/registration code cannot be delivered, the page now says why (e.g. the mail server is not reachable).
 - A landlord-invitation link opened while another user is signed in shows a "sign out and continue" page instead of the home page.
-- The rental application form has no document upload; students/retired/unemployed applicants may leave income empty (only employed and self-employed applicants must state it).
+- The rental application form has no document upload; employer and monthly income are always optional.
 - "I have pets" is a yes/no note shown to the landlord on the application; it does not change the price or block the application.
 - Midterm registration: the dropdowns have a **+** to add a property, building or unit that is not listed; instalments are generated from the number you choose (no manual "add instalment"), and any whose due date has passed are pre-filled as paid in full on the due date (edit if one was missed).
 - Units have no photo upload and Properties/Units have no "Images & documents" tab. "Create & create another" was removed everywhere.
 - Landlord verification actions are named *Verify landlord / Request landlord info / Reject landlord* and appear only for accounts holding the Landlord role.
+- Wrong sign-in type (e.g. choosing Tenant for an Admin account) is refused as soon as you press "Send verification code"; no code is sent, and the message does not reveal the account's real role.
+- Accounts with two or more roles show a role switcher (“Acting as … / Switch to …”) in the top bar.
+- Users → New user: a landlord can be marked **verified now** when staff have already checked their documents; otherwise *Verify landlord / Request landlord info / Reject landlord* appear on the user page while verification is pending.
+- Bulk create units: **+** beside Property and Building adds one that is not listed. On-behalf forms: **+** beside Tenant creates a tenant account (needs the tenants.manage permission). Unit lists for New Rental show only available units in verified properties (the form explains this).
 - Receipts open from **Payments → Receipt** for the tenant's own payments only.

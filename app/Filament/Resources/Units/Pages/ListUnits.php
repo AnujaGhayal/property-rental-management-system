@@ -40,9 +40,39 @@ class ListUnits extends ListRecords
                     Section::make('Where')->columns(['default' => 1, 'md' => 2])->schema([
                         Select::make('property_id')->label('Property')->required()->searchable()->native(false)->live()
                             ->options(fn () => PropertyScope::properties(auth()->user(), 'units.manage')->orderBy('name')->pluck('name', 'id')->all())
-                            ->afterStateUpdated(fn (Set $set) => $set('building_id', null)),
+                            ->afterStateUpdated(fn (Set $set) => $set('building_id', null))
+                            ->createOptionForm([
+                                TextInput::make('name')->required()->maxLength(160),
+                                \Filament\Forms\Components\Select::make('type')->options(\App\Enums\PropertyType::options())->required()->native(false),
+                                \Filament\Forms\Components\Select::make('owner_id')->label('Owner (landlord)')->required()->searchable()->native(false)->options(fn () => \App\Filament\Resources\Properties\PropertyResource::landlordOptions()),
+                                TextInput::make('address_line')->label('Address line')->required()->maxLength(255),
+                                TextInput::make('city')->required()->maxLength(80),
+                            ])->createOptionModalHeading('Add a property that is not listed')
+                            ->createOptionAction(fn ($action) => $action->visible(fn () => ToolsKit::can('properties.manage')))
+                            ->createOptionUsing(function (array $data) {
+                                abort_unless(ToolsKit::can('properties.manage'), 403);
+                                $owner = \App\Models\User::find($data['owner_id']);
+                                if (! $owner || ! $owner->holdsRole(\App\Enums\Role::Landlord)) throw ValidationException::withMessages(['owner_id' => 'Select a landlord as the owner.']);
+                                $p = \App\Models\Property::create($data + ['status' => \App\Enums\PropertyStatus::Draft->value, 'country' => 'United Arab Emirates']);
+                                \App\Support\Audit::log('property.created', $p, null, ['name' => $p->name, 'via' => 'bulk unit creation']);
+
+                                return $p->getKey();
+                            })
+                            ->helperText('Property not listed? Use the + to add it (landlords only see their own properties).'),
                         Select::make('building_id')->label('Building')->searchable()->native(false)->placeholder('No building (standalone)')
-                            ->options(fn (Get $get) => $get('property_id') ? Building::where('property_id', $get('property_id'))->orderBy('name')->pluck('name', 'id')->all() : []),
+                            ->options(fn (Get $get) => $get('property_id') ? Building::where('property_id', $get('property_id'))->orderBy('name')->pluck('name', 'id')->all() : [])
+                            ->createOptionForm([
+                                TextInput::make('name')->required()->maxLength(160),
+                                TextInput::make('floors')->numeric()->integer()->required()->minValue(1)->maxValue(300)->default(1),
+                            ])->createOptionModalHeading('Add a building that is not listed')
+                            ->createOptionAction(fn ($action) => $action->visible(fn () => ToolsKit::can('buildings.manage')))
+                            ->createOptionUsing(function (array $data, Get $get) {
+                                $property = PropertyScope::assertProperty($get('property_id') ? (int) $get('property_id') : null, 'buildings.manage', 'property_id');
+                                if (Building::withTrashed()->where('property_id', $property->id)->where('name', $data['name'])->exists()) throw ValidationException::withMessages(['name' => 'This property already has a building with that name.']);
+
+                                return Building::create($data + ['property_id' => $property->id])->getKey();
+                            })
+                            ->helperText(fn (Get $get) => $get('property_id') && ! Building::where('property_id', $get('property_id'))->exists() ? 'This property has no buildings yet — leave empty for standalone units, or use the + to add one.' : 'Leave empty if the units are not inside a building.'),
                     ]),
                     Section::make('Numbering')->description('Unit number = prefix + floor + position (2 digits). Floor 3, position 7 → 307.')->columns(['default' => 2, 'md' => 4])->schema([
                         TextInput::make('prefix')->maxLength(10)->placeholder('e.g. A-')->live(onBlur: true),

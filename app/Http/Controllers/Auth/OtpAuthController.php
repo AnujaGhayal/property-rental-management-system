@@ -37,6 +37,10 @@ class OtpAuthController extends Controller
         if ($user && $user->status !== 'active') {
             throw ValidationException::withMessages(['identifier' => 'This account is suspended. Please contact support.']);
         }
+        if ($user && ($as = $data['login_as'] ?? null) && ! $this->matchesLoginRole($user, $as)) {
+            // refuse before any code is sent; generic wording so the account's actual role is not revealed
+            throw ValidationException::withMessages(['identifier' => "This account can't sign in as ".$this->loginRoleLabel($as).'. Please choose the correct sign-in type and try again.']);
+        }
         if ($user) { // unknown identifiers get the same response so accounts cannot be enumerated
             try { $this->otp->issue($id, 'login', $user); }
             catch (OtpException $e) { throw ValidationException::withMessages(['identifier' => $e->getMessage()]); }

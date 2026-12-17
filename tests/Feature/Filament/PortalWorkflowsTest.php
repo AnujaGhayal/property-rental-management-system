@@ -73,8 +73,8 @@ class PortalWorkflowsTest extends TestCase
         $this->actingAs($this->tenant);
         Livewire::test(CreateRentalApplication::class)->fillForm(['unit_id' => null, 'employment_status' => null, 'confirm' => false])->call('create')
             ->assertHasFormErrors(['unit_id' => 'required', 'employment_status' => 'required', 'confirm']);
-        // income is only mandatory for people who earn a salary; students/retirees may leave it empty
-        Livewire::test(CreateRentalApplication::class)->fillForm(['employment_status' => 'employed', 'monthly_income' => null])->call('create')->assertHasFormErrors(['monthly_income' => 'required']);
+        // employer and income are optional for everyone
+        Livewire::test(CreateRentalApplication::class)->fillForm(['employment_status' => 'employed', 'employer' => null, 'monthly_income' => null])->call('create')->assertHasNoFormErrors(['monthly_income', 'employer']);
         Livewire::test(CreateRentalApplication::class)->fillForm(['employment_status' => 'student', 'monthly_income' => null])->call('create')->assertHasNoFormErrors(['monthly_income']);
         Livewire::test(CreateRentalApplication::class)->fillForm($this->applicationForm($this->unit, ['desired_start_date' => today()->subDay()->toDateString()]))->call('create')->assertHasFormErrors(['desired_start_date']);
         $this->assertSame(0, RentalApplication::count());
