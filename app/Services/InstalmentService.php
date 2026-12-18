@@ -49,11 +49,12 @@ class InstalmentService
      * Replace the unpaid, not-yet-started instalments on/after $from with $count new ones covering the same
      * remaining balance across the remaining months of the rental ("change payment plan" amendments).
      */
-    public function replanRemaining(Rental $rental, Carbon $from, int $count): void
+    public function replanRemaining(Rental $rental, Carbon $from, int $count, ?Carbon $until = null): void
     {
         $open = $rental->instalments()->where('status', InstalmentStatus::Scheduled->value)->whereDate('due_date', '>=', $from)->get();
         if ($open->isEmpty()) throw ValidationException::withMessages(['instalments' => 'There are no unpaid instalments left to re-plan.']);
-        $months = max(1, (int) ceil($from->copy()->startOfDay()->floatDiffInMonths($rental->end_date->copy()->addDay())));
+        $until = ($until && $until->lte($rental->end_date) ? $until : $rental->end_date)->copy()->startOfDay();   // the tenant's chosen end date, never past the agreement end
+        $months = max(1, (int) ceil($from->copy()->startOfDay()->floatDiffInMonths($until->copy()->addDay())));
         if ($count === 0) $count = $months;   // 0 = monthly plan: one payment per remaining month
         if (! InstalmentCalculator::validCount($count, $months)) {
             throw ValidationException::withMessages(['instalments' => "Only {$months} month(s) remain; choose at most ".min(12, $months).' instalments, or the monthly plan.']);
@@ -69,7 +70,7 @@ class InstalmentService
             $nextDue = $k + 1 < $count ? $from->copy()->addMonthsNoOverflow(intdiv(($k + 1) * $months, $count)) : null;
             Instalment::create([
                 'rental_id' => $rental->id, 'sequence' => $startSeq + $k + 1, 'due_date' => $due->toDateString(), 'period_start' => $due->toDateString(),
-                'period_end' => ($nextDue ? $nextDue->copy()->subDay() : $rental->end_date)->toDateString(),
+                'period_end' => ($nextDue ? $nextDue->copy()->subDay() : $until)->toDateString(),
                 'amount' => Money::fromCents($base + ($k < $rem ? 1 : 0)), 'status' => InstalmentStatus::Scheduled, 'label' => 'Revised instalment '.($k + 1),
             ]);
         }

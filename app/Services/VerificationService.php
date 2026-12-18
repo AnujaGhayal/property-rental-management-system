@@ -48,7 +48,7 @@ class VerificationService
         if ($landlord->landlordDetail?->verification_status !== VerificationStatus::Verified) {
             throw ValidationException::withMessages(['property' => 'Your landlord account must be verified before properties can be submitted.']);
         }
-        if (! $property->ownerships()->exists()) throw ValidationException::withMessages(['property' => 'Add ownership details (title deed) before submitting.']);
+        if (! $property->ownerships()->exists()) throw ValidationException::withMessages(['property' => 'Add ownership details before submitting.']);
 
         $property->update(['status' => PropertyStatus::PendingVerification]);
         Audit::log('property.submitted', $property, null, null, null, $actor);

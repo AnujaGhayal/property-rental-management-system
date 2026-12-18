@@ -56,7 +56,7 @@ class MyProfile extends Page
         $l = $u->landlordDetail;
         $t = $u->tenantDetail;
         $this->form->fill([
-            'name' => $u->name, 'notification_preference' => $u->notification_preference ?: 'email',
+            'name' => $u->name, 'notification_preference' => config('prms.sms_enabled') ? ($u->notification_preference ?: 'email') : 'email',
             'date_of_birth' => $p?->date_of_birth?->toDateString(), 'gender' => $p?->gender, 'nationality' => $p?->nationality, 'id_type' => $p?->id_type, 'id_number' => $p?->id_number,
             'id_expiry_date' => $p?->id_expiry_date?->toDateString(), 'address_line' => $p?->address_line, 'city' => $p?->city, 'country' => $p?->country ?: 'United Arab Emirates',
             'emergency_contact_name' => $p?->emergency_contact_name, 'emergency_contact_phone' => $p?->emergency_contact_phone,
@@ -177,7 +177,7 @@ class MyProfile extends Page
                             .'<div class="text-gray-500">Contact details cannot be changed here. They are verified by a one-time code and changing them is handled separately.</div></div>');
                     }),
                     Radio::make('notification_preference')->label('How should we notify you?')->required()
-                        ->options(['email' => 'E-mail', 'sms' => 'SMS', 'both' => 'E-mail and SMS'])
+                        ->options(config('prms.sms_enabled') ? ['email' => 'E-mail', 'sms' => 'SMS', 'both' => 'E-mail and SMS'] : ['email' => 'E-mail'])
                         ->descriptions(['email' => 'Messages and approval links are sent to your verified e-mail.', 'sms' => 'Short text messages to your verified phone. Requires a verified phone number.', 'both' => 'Both channels. Requires a verified phone number.'])
                         ->helperText('You always get notifications in the portal inbox. If the chosen channel is unavailable we fall back to a verified contact.')
                         ->rule(fn () => function (string $attribute, $value, \Closure $fail) {

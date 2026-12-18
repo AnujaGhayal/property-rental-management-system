@@ -161,7 +161,9 @@ class PortalAccessTest extends TestCase
         $reserved = $this->makeUnit($this->makeProperty($l), ['status' => \App\Enums\UnitStatus::Reserved]);
         $this->actingAs($this->t1);
         Livewire::test(BrowseUnits::class)->assertCanSeeTableRecords([$availableUnit])->assertCanNotSeeTableRecords([$hiddenUnit, $reserved])
-            ->filterTable('furnishing', 'furnished')->assertCanNotSeeTableRecords([$availableUnit]);
+            ->assertTableFilterExists('city')->assertTableFilterExists('property_type')->assertTableFilterExists('bedrooms')->assertTableFilterExists('rent');
+        $t = Livewire::test(BrowseUnits::class)->instance()->getTable();
+        foreach (['furnishing', 'bathrooms', 'available'] as $gone) $this->assertNull($t->getFilter($gone), "$gone filter should be removed");
         Livewire::test(BrowseUnits::class)->filterTable('rent', ['min' => 100000, 'max' => 130000])->assertCanSeeTableRecords([$availableUnit])
             ->filterTable('rent', ['min' => 500000, 'max' => null])->assertCanNotSeeTableRecords([$availableUnit]);
         Livewire::test(BrowseUnits::class)->searchTable($availableUnit->property->name)->assertCanSeeTableRecords([$availableUnit])

@@ -1,11 +1,11 @@
 # User guide
 
-Open the app, choose **Sign in** or **Register**. There are no passwords: every sign-in uses a 6-digit one-time code sent to your e-mail or mobile (valid 10 minutes, 5 attempts, resend after 60 s). Locally, e-mails are in MailHog (http://localhost:8025) and SMS text is in `storage/logs/sms.log`.
+Open the app, choose **Sign in** or **Register**. There are no passwords: every sign-in uses a 6-digit one-time code sent to your e-mail (SMS is switched off for now; a mobile number can still be saved on your profile as a contact detail) (valid 10 minutes, 5 attempts, resend after 60 s). Locally, e-mails are in MailHog (http://localhost:8025) and SMS text is in `storage/logs/sms.log`.
 
 After signing in you land on the **portal** (`/portal`). Menus and dashboards depend on your role; anything you cannot use is hidden *and* blocked on the server.
 
 ## Everyone
-* **My profile** – personal details, role-specific details, notification preference (e-mail / SMS / both; SMS needs a verified mobile). 
+* **My profile** – personal details, role-specific details, notification preference (e-mail only while SMS is switched off). 
 * **Notifications** – the bell in the top bar (with an unread count) opens your in-app inbox; staff also see delivery status (sent / failed) and can resend failures. The top-right account menu shows the role you are acting as and your e-mail.
 * **More than one role on one account** – a person can be both Tenant and Landlord (tenants and landlords can add the other role under *My profile → Also use this account as…*; a Superadmin can give any account extra roles under *People → Users*). On the sign-in page choose the role you want to use now; switch later from the account menu (*Switch to …*). While you act as a Tenant you have no Landlord or staff powers and vice-versa. You can never apply for your own property, name yourself as owner, verify your own landlord profile, or decide a request you raised yourself.
 * **Approvals** – requests waiting for you. *Review & decide* opens the secure page: press **Send me a code**, enter the code, choose Accept / Reject / Request more information, add a comment (required for reject/more info) and submit. Nobody can decide for you; admins can intervene only with a written reason, which is audited.
@@ -22,7 +22,7 @@ After signing in you land on the **portal** (`/portal`). Menus and dashboards de
 ## Landlord
 * **My profile → Submit for verification** (ID, ownership, company/licence, documents). 
 * **Property submissions** – properties proposed by tenants for you: *Review & decide* (accept with an optional message, or decline with a message).
-* **Properties / Buildings / Units** – your own only. A property needs ownership details (title deed) and your verified status before *Submit for verification*; only verified properties show their units to tenants.
+* **Properties / Buildings / Units** – your own only. A property needs ownership details (owner, type, share; an optional deed scan can be attached) and your verified status before *Submit for verification*; only verified properties show their units to tenants.
 * **New Rental applications / Renewals / Mid-term Requests** – *Review & decide*; renewals also allow *Counter-offer*.
 * **Rentals, Agreements, Instalments, Payments** – read-only views of your tenants' data.
 
@@ -58,5 +58,7 @@ Rental: pending agreement → pending start → active → expired / renewed / t
 - Accounts with two or more roles show a role switcher (“Acting as … / Switch to …”) in the top bar.
 - Users → New user: a landlord can be marked **verified now** when staff have already checked their documents; otherwise *Verify landlord / Request landlord info / Reject landlord* appear on the user page while verification is pending.
 - Bulk create units: **+** beside Property and Building adds one that is not listed. On-behalf forms: **+** beside Tenant creates a tenant account (needs the tenants.manage permission). Unit lists for New Rental show only available units in verified properties (the form explains this).
+- **Mid-term request is now a payment request only.** The tenant picks the rental, a **start date and an end date** (the date by which the remaining balance will be fully paid, not after the agreement end), **"How did you pay the rental amount?"** (Monthly or 1–12 instalments) and details. There is no Type, Title or document upload. After the landlord approves and both sign, the unpaid balance is re-split into that plan, finishing by the end date. Agreement pages no longer show Document, Attachments or Amendments, and there is no upload-document button. The other request types still exist in the code but are not offered.
+- **End date instead of a duration dropdown.** New Rental applications, Renewal requests and landlord counter-offers ask for an **end date** (the day before the same date in a later month, e.g. 15 Jan 2026 – 14 Jan 2027). The number of months is calculated from it.
 - **Payment plan: Fixed or Monthly.** Midterm registration, New Rental applications, Renewals and "change payment plan" mid-term requests ask how the rent is paid. *Fixed* = you choose 1–12 instalments. *Monthly* = one equal payment for every month of the term, for any term length (e.g. 24 payments for 24 months). It is not stored separately: a plan whose number of payments equals the number of months is shown as "Monthly (N payments)". Nothing in the database changed for this.
-- Receipts open from **Payments → Receipt** for the tenant's own payments only.
+- Receipts are downloadable only from the confirmation shown right after a successful payment; the Payments list and Dashboard no longer show a Receipt button.

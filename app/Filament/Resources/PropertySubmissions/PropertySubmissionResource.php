@@ -68,7 +68,7 @@ class PropertySubmissionResource extends Resource
     {
         $cur = app(SettingsService::class)->currency();
         return $schema->components([
-            Section::make('Landlord / owner')->description('A registered landlord gets an approval request by e-mail/SMS; otherwise the owner is invited by email. The property is added only if approved.')->columns(['default' => 1, 'md' => 2])->schema([
+            Section::make('Landlord / owner')->description('A registered landlord gets an approval request by e-mail; otherwise the owner is invited by email. The property is added only if approved.')->columns(['default' => 1, 'md' => 2])->schema([
                 Select::make('landlord_id')->label('Landlord (owner) — registered account')->searchable()->preload()->live()
                     ->options(fn () => User::role('landlord')->where('status', 'active')->whereHas('landlordDetail', fn ($d) => $d->where('verification_status', VerificationStatus::Verified->value))->pluck('name', 'id'))
                     ->helperText('Optional. Pick the owner if they already have an account here.'),
@@ -81,14 +81,13 @@ class PropertySubmissionResource extends Resource
             ]),
             Section::make('Property')->columns(['default' => 1, 'md' => 2])->schema([
                 TextInput::make('name')->label('Property name')->required()->maxLength(160),
-                Select::make('type')->label('Property type')->required()->options(PropertyType::options()),
+                Select::make('type')->label('Property type')->required()->options(PropertyType::residentialOptions()),
                 Textarea::make('description')->rows(3)->maxLength(2000)->columnSpanFull(),
                 TextInput::make('address_line')->label('Address')->required()->maxLength(255)->columnSpanFull(),
                 TextInput::make('area')->label('Area / community')->maxLength(120),
                 TextInput::make('city')->required()->maxLength(80),
                 TextInput::make('emirate')->maxLength(80),
                 TextInput::make('postal_code')->maxLength(20),
-                TextInput::make('title_deed_number')->label('Title deed number')->required()->maxLength(80)->helperText('Used for ownership verification.'),
             ]),
             Section::make('Unit to list')->columns(['default' => 1, 'md' => 3])->schema([
                 TextInput::make('unit_number')->label('Unit number')->required()->maxLength(30),

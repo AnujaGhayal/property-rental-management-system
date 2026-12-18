@@ -54,7 +54,7 @@ class PortalPaymentsTest extends TestCase
         $this->get(route('payments.receipt', $p))->assertOk();
         // settled: no more Pay now
         Livewire::test(ListInstalments::class)->assertTableActionHidden('pay', $this->first);
-        Livewire::test(ListPayments::class)->assertCanSeeTableRecords([$p])->assertTableActionVisible('receipt', $p);
+        Livewire::test(ListPayments::class)->assertCanSeeTableRecords([$p])->assertTableActionDoesNotExist('receipt');
     }
 
     public function test_pay_now_failure_keeps_the_instalment_due_and_can_be_retried(): void
@@ -68,7 +68,7 @@ class PortalPaymentsTest extends TestCase
         $this->assertSame('0.00', (string) $this->first->refresh()->paid_amount);
         Livewire::test(ListInstalments::class)->assertTableActionVisible('pay', $this->first)->callTableAction('pay', $this->first, ['method' => 'dummy_card', 'outcome' => 'success', 'idempotency_key' => 'k9', 'confirm' => true]);
         $this->assertSame('paid', $this->first->refresh()->status->value);
-        Livewire::test(ListPayments::class)->assertTableActionHidden('receipt', Payment::where('status', 'failed')->first());
+        Livewire::test(ListPayments::class)->assertTableActionDoesNotExist('receipt');
     }
 
     public function test_double_submission_with_the_same_key_creates_a_single_payment(): void

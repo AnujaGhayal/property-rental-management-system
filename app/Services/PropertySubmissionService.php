@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * A tenant proposes a property. The named landlord gets an approval request (e-mail/SMS + secure page);
+ * A tenant proposes a property. The named landlord gets an approval request (e-mail + secure page);
  * on approval the property + first unit are created under that landlord and go to the normal admin verification
  * before tenants can see them. Either decision notifies the tenant with the landlord's message.
  */
@@ -63,9 +63,9 @@ class PropertySubmissionService
         }
 
         return DB::transaction(function () use ($tenant, $landlord, $d) {
-            $s = PropertySubmission::create(collect($d)->only(['name', 'type', 'description', 'address_line', 'area', 'city', 'emirate', 'postal_code', 'title_deed_number', 'relationship',
+            $s = PropertySubmission::create(collect($d)->only(['name', 'type', 'description', 'address_line', 'area', 'city', 'emirate', 'postal_code', 'relationship',
                 'landlord_name', 'landlord_contact', 'unit_number', 'bedrooms', 'bathrooms', 'area_sqm', 'furnishing', 'annual_rent', 'security_deposit', 'message'])->all()
-                + ['tenant_id' => $tenant->id, 'landlord_id' => $landlord?->id, 'status' => RequestStatus::Submitted]);
+                + ['tenant_id' => $tenant->id, 'landlord_id' => $landlord?->id, 'title_deed_number' => '', 'status' => RequestStatus::Submitted]);
             if ($landlord) {
                 $this->approvals->request(ApprovalType::PropertySubmission, $s, $landlord, $tenant, "{$tenant->name} proposes adding the property “{$s->name}” (unit {$s->unit_number}) to your portfolio.");
                 $to = $landlord->name;
@@ -135,7 +135,7 @@ class PropertySubmissionService
                 $p = Property::create(['owner_id' => $s->landlord_id, 'name' => $s->name, 'type' => $s->type, 'description' => $s->description, 'address_line' => $s->address_line,
                     'area' => $s->area, 'city' => $s->city, 'emirate' => $s->emirate, 'postal_code' => $s->postal_code, 'status' => PropertyStatus::Verified, 'verified_by' => $actor->id, 'verified_at' => now(),
                     'verification_notes' => 'Approved by the owner from a tenant submission.']);
-                PropertyOwnership::create(['property_id' => $p->id, 'owner_id' => $s->landlord_id, 'title_deed_number' => $s->title_deed_number]);
+                PropertyOwnership::create(['property_id' => $p->id, 'owner_id' => $s->landlord_id, 'title_deed_number' => (string) ($s->title_deed_number ?? '')]);
                 Unit::create(['property_id' => $p->id, 'unit_number' => $s->unit_number, 'bedrooms' => $s->bedrooms, 'bathrooms' => $s->bathrooms, 'area_sqm' => $s->area_sqm,
                     'furnishing' => $s->furnishing, 'annual_rent' => $s->annual_rent, 'security_deposit' => $s->security_deposit, 'status' => UnitStatus::Available]);
                 $s->update(['status' => RequestStatus::Accepted, 'property_id' => $p->id]);

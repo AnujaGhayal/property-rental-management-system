@@ -64,7 +64,7 @@ class CreateRental extends CreateRecord
                 })
                 ->createOptionForm([
                     TextInput::make('name')->required()->maxLength(160),
-                    Select::make('type')->options(\App\Enums\PropertyType::options())->required()->native(false),
+                    Select::make('type')->options(\App\Enums\PropertyType::residentialOptions())->required()->native(false),
                     Select::make('owner_id')->label('Owner (landlord)')->required()->searchable()->native(false)->options(fn () => \App\Filament\Resources\Properties\PropertyResource::landlordOptions()),
                     TextInput::make('address_line')->label('Address line')->required()->maxLength(255),
                     TextInput::make('city')->required()->maxLength(80),

@@ -87,7 +87,7 @@ class ManageSettings extends Page
             Section::make('One-time codes (OTP)')->columns(['default' => 1, 'md' => 2])->schema([
                 $num('otp_ttl_minutes', 'Code validity (minutes)', 1, 60, 'How long a code works.'),
                 $num('otp_max_attempts', 'Maximum wrong attempts', 1, 10, 'Attempts before the code is locked.'),
-                $num('otp_resend_cooldown_seconds', 'Resend cool-down (seconds)', 10, 600, 'Minimum wait before requesting another code.'),
+                $num('otp_resend_cooldown_seconds', 'Resend cool-down (seconds)', 0, 600, '0 = no wait. Otherwise the minimum wait before requesting another code.'),
                 $num('otp_max_sends_per_hour', 'Maximum codes per hour', 1, 20, 'Per sign-in identifier.'),
             ]),
             Section::make('Workflows & reminders')->columns(['default' => 1, 'md' => 2])->schema([

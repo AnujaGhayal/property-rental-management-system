@@ -48,7 +48,6 @@ class RentalApplicationResource extends Resource
     protected static string|\UnitEnum|null $navigationGroup = 'Rentals';
     protected static ?int $navigationSort = 2;
 
-    public const EMPLOYMENT = ['employed' => 'Employed', 'self_employed' => 'Self-employed', 'student' => 'Student', 'retired' => 'Retired', 'unemployed' => 'Not currently employed', 'other' => 'Other'];
 
     public static function getNavigationLabel(): string { return Viewer::is('tenant') ? 'My applications' : 'New Rental applications'; }
     public static function getModelLabel(): string { return 'application'; }
@@ -88,7 +87,6 @@ class RentalApplicationResource extends Resource
     public static function form(Schema $schema): Schema
     {
         $max = app(SettingsService::class)->int('max_duration_months');
-        $durations = collect([6, 12, 18, 24, 36])->filter(fn ($m) => $m <= $max)->mapWithKeys(fn ($m) => [$m => $m.' months'])->all();
 
         return $schema->components([
             Section::make('Property & unit')->schema([
@@ -117,11 +115,15 @@ class RentalApplicationResource extends Resource
                         $from = static::unitOf($get)?->available_from;
                         return $from && $from->gt(today()) ? $from : today();
                     })->helperText('Cannot be in the past or before the unit becomes available.')
+                    ->afterStateUpdated(fn (Get $get, Set $set) => \App\Filament\Support\EndDateField::suggest($get, $set, 'desired_start_date'))
                     ->validationMessages(['required' => 'Choose when you would like to move in.', 'after_or_equal' => 'The start date cannot be in the past or before the unit is available.']),
-                Select::make('duration_months')->label('Duration')->required()->options($durations)->default(12)->live()
-                    ->afterStateUpdated(function ($state, Get $get, Set $set) {
-                        if ((int) $get('instalment_count') > (int) $state) $set('instalment_count', (int) $state);
+                \App\Filament\Support\EndDateField::make('desired_start_date')
+                    ->afterStateUpdated(function (Get $get, Set $set) {
+                        $m = \App\Filament\Resources\Rentals\Support\MidtermMath::months($get('desired_start_date'), $get('end_date')) ?? 0;
+                        $set('duration_months', $m);
+                        if ($m && (int) $get('instalment_count') > $m) $set('instalment_count', $m);
                     }),
+                \App\Filament\Support\EndDateField::hiddenMonths(),
                 \Filament\Forms\Components\Radio::make('payment_plan')->label('Payment plan')->required()->inline()->live()->default('fixed')
                     ->options(['fixed' => 'Fixed instalments (choose 1–12)', 'monthly' => 'Monthly (one payment every month)'])->columnSpanFull(),
                 Select::make('instalment_count')->label('Number of instalments')->required(fn (Get $get) => $get('payment_plan') !== 'monthly')->visible(fn (Get $get) => $get('payment_plan') !== 'monthly')->live()->default(1)
@@ -143,11 +145,7 @@ class RentalApplicationResource extends Resource
                 TextInput::make('occupants_count')->label('Number of occupants')->numeric()->integer()->minValue(1)->maxValue(20)->default(1)->required()
                     ->helperText('Including yourself.'),
                 Toggle::make('has_pets')->label('I have pets')->inline(false),
-                Select::make('employment_status')->label('Employment status')->options(self::EMPLOYMENT)->required()->live()
-                    ->validationMessages(['required' => 'Please tell the landlord about your employment.']),
-                TextInput::make('employer')->label('Employer')->maxLength(160)->visible(fn (Get $get) => in_array($get('employment_status'), ['employed', 'self_employed'], true))
-                    ->helperText('Optional.'),
-                TextInput::make('monthly_income')->label(fn (Get $get) => in_array($get('employment_status'), ['employed', 'self_employed'], true) ? 'Monthly income (optional)' : 'Monthly income / allowance / pension (optional)')->numeric()->minValue(0)->step(0.01)
+                TextInput::make('monthly_income')->label('Monthly income (optional)')->numeric()->minValue(0)->step(0.01)
                     ->prefix(app(SettingsService::class)->currency())->helperText('Shared only with the landlord and administrators.'),
                 Textarea::make('message')->label('Message to the landlord')->rows(4)->maxLength(2000)->columnSpanFull(),
             ]),
@@ -165,7 +163,7 @@ class RentalApplicationResource extends Resource
                 TextEntry::make('status')->badge(),
                 TextEntry::make('unit.full_label')->label('Unit'),
                 TextEntry::make('desired_start_date')->label('Desired start')->date('d M Y'),
-                TextEntry::make('duration_months')->label('Duration')->suffix(' months'),
+                TextEntry::make('duration_months')->label('Duration')->formatStateUsing(fn ($state, $record) => $state.' months (ends '.$record->desired_start_date->copy()->addMonthsNoOverflow((int) $state)->subDay()->format('d M Y').')'),
                 TextEntry::make('instalment_count')->label('Payment plan')->formatStateUsing(fn ($state, $record) => InstalmentCalculator::planLabel((int) $state, (int) $record->duration_months)),
                 TextEntry::make('occupants_count')->label('Occupants'),
                 TextEntry::make('has_pets')->label('Pets')->formatStateUsing(fn ($state) => $state ? 'Yes' : 'No'),
@@ -187,8 +185,6 @@ class RentalApplicationResource extends Resource
                 TextEntry::make('tenant.name')->label('Name'),
                 TextEntry::make('tenant.email')->label('E-mail')->placeholder('—'),
                 TextEntry::make('tenant.phone')->label('Phone')->placeholder('—'),
-                TextEntry::make('employment_status')->formatStateUsing(fn ($state) => self::EMPLOYMENT[$state] ?? $state)->placeholder('—'),
-                TextEntry::make('employer')->placeholder('—'),
                 TextEntry::make('monthly_income')->label('Monthly income')->formatStateUsing(fn ($state) => $state === null ? '—' : Money::format($state)),
                 TextEntry::make('tenant.tenantDetail.occupation')->label('Occupation')->placeholder('—'),
                 TextEntry::make('tenant.tenantDetail.household_size')->label('Household size')->placeholder('—'),

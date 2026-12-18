@@ -49,7 +49,9 @@ class PropertyResourceATest extends TestCase
         $this->get("/portal/properties/{$theirs->id}")->assertNotFound();
         $this->actingAs($this->tenant)->get('/portal/properties')->assertForbidden();
         $this->actingAs($this->admin);
-        Livewire::test(ListProperties::class)->assertCanSeeTableRecords([$mine, $theirs])->filterTable('owner_id', $this->landlord2->id)->assertCanNotSeeTableRecords([$mine]);
+        Livewire::test(ListProperties::class)->assertCanSeeTableRecords([$mine, $theirs])->assertTableFilterExists('status');
+        $t = Livewire::test(ListProperties::class)->instance()->getTable();
+        foreach (['owner_id', 'type', 'city'] as $gone) $this->assertNull($t->getFilter($gone), "$gone filter should be removed");
     }
 
     public function test_landlord_owner_is_forced_server_side(): void
@@ -134,7 +136,7 @@ class PropertyResourceATest extends TestCase
         Livewire::test(BuildingsRelationManager::class, $rm)->callTableAction('create', data: ['name' => 'Tower B', 'floors' => 3])->assertHasTableActionErrors(['name']);
         $p2 = $this->property($this->landlord, 'Second');
         Livewire::test(OwnershipsRelationManager::class, ['ownerRecord' => $p2, 'pageClass' => EditProperty::class])
-            ->callTableAction('create', data: ['owner_id' => $this->landlord->id, 'ownership_type' => 'freehold', 'title_deed_number' => 'TD-9', 'ownership_share' => 100])
+            ->callTableAction('create', data: ['owner_id' => $this->landlord->id, 'ownership_type' => 'freehold', 'ownership_share' => 100])
             ->assertHasTableActionErrors(['owner_id']);                // the fixture already holds this owner's record
         $this->assertSame(1, $p2->ownerships()->count());
         // another landlord's property cannot be opened as owner record through the UI route

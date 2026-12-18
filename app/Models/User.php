@@ -92,7 +92,7 @@ class User extends Authenticatable implements FilamentUser, HasName
     {
         return match ($channel) {
             'email' => $this->email_verified_at ? $this->email : null,
-            'sms' => $this->phone_verified_at ? $this->phone : null,
+            'sms' => config('prms.sms_enabled') && $this->phone_verified_at ? $this->phone : null,
             default => null,
         };
     }

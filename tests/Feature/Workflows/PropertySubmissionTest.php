@@ -36,7 +36,7 @@ class PropertySubmissionTest extends TestCase
     private function data(array $o = []): array
     {
         return $o + ['landlord_id' => $this->landlord->id, 'relationship' => 'agent', 'name' => 'Sunset Court', 'type' => 'apartment', 'address_line' => '5 Sunset St', 'city' => 'Dubai',
-            'title_deed_number' => 'TD-777', 'unit_number' => '12A', 'bedrooms' => 2, 'bathrooms' => 2, 'furnishing' => 'furnished', 'annual_rent' => '95000', 'security_deposit' => '4750'];
+            'unit_number' => '12A', 'bedrooms' => 2, 'bathrooms' => 2, 'furnishing' => 'furnished', 'annual_rent' => '95000', 'security_deposit' => '4750'];
     }
 
     public function test_submission_emails_the_landlord_and_creates_no_property_yet(): void
@@ -58,7 +58,7 @@ class PropertySubmissionTest extends TestCase
         $p = $s->property;
         $this->assertSame($this->landlord->id, $p->owner_id);
         $this->assertSame(PropertyStatus::Verified, $p->status, 'owner approval is enough, no admin step');
-        $this->assertSame('TD-777', $p->ownerships()->first()->title_deed_number);
+        $this->assertSame(1, $p->ownerships()->count());   // ownership record exists; the deed number is no longer collected
         $this->assertSame('12A', Unit::first()->unit_number);
         $this->assertSame(1, Unit::searchable()->count(), 'live in listings straight away');
         $this->assertSame(0, ApprovalRequest::where('type', 'property_verification')->count(), 'no admin approval needed');
@@ -110,7 +110,7 @@ class PropertySubmissionTest extends TestCase
         Livewire::actingAs($this->tenant)->test(CreatePropertySubmission::class)
             ->fillForm($this->data())->call('create')->assertHasNoFormErrors();
         $this->assertSame(1, PropertySubmission::count());
-        Livewire::actingAs($this->tenant)->test(CreatePropertySubmission::class)->fillForm([])->call('create')->assertHasFormErrors(['landlord_name', 'name', 'title_deed_number', 'annual_rent']);
+        Livewire::actingAs($this->tenant)->test(CreatePropertySubmission::class)->fillForm([])->call('create')->assertHasFormErrors(['landlord_name', 'name', 'annual_rent']);
 
         $this->actingAs($this->landlord)->get('/portal/property-submissions/create')->assertForbidden();
         $this->actingAs($this->landlord)->get('/portal/property-submissions')->assertOk()->assertSee('Sunset Court');
@@ -125,7 +125,7 @@ class PropertySubmissionTest extends TestCase
         $this->actingAs($this->landlord)->get("/portal/property-submissions/{$s->id}")->assertOk();
         // the approval page renders the details for the landlord
         $a = $this->pendingApproval($s, $this->landlord);
-        $this->actingAs($this->landlord)->get(route('approvals.show', $a))->assertOk()->assertSee('Sunset Court')->assertSee('TD-777');
+        $this->actingAs($this->landlord)->get(route('approvals.show', $a))->assertOk()->assertSee('Sunset Court')->assertDontSee('Title deed no.');
     }
 
     public function test_unregistered_owner_is_emailed_an_invitation_and_gets_the_request_after_registering(): void
@@ -195,5 +195,14 @@ class PropertySubmissionTest extends TestCase
         $s = app(PropertySubmissionService::class)->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => 'Anyone', 'landlord_contact' => 'pending.owner@example.test']));
         $this->assertSame($pending->id, $s->landlord_id);
         $this->assertSame($pending->id, $this->pendingApproval($s)->approver_id);
+    }
+
+    public function test_tenant_property_type_dropdown_offers_only_apartment_villa_townhouse(): void
+    {
+        $this->assertSame(['apartment', 'villa', 'townhouse'], array_keys(\App\Enums\PropertyType::residentialOptions()));
+        $this->actingAs($this->tenant)->get('/portal/property-submissions/create')->assertOk()->assertDontSee('Warehouse')->assertDontSee('>Shop<', false)->assertDontSee('Penthouse')->assertDontSee('Studio');
+        // a tampered value is refused by the form
+        Livewire::actingAs($this->tenant)->test(CreatePropertySubmission::class)->fillForm($this->data(['type' => 'warehouse']))->call('create')->assertHasFormErrors(['type']);
+        $this->assertSame(0, PropertySubmission::count());
     }
 }

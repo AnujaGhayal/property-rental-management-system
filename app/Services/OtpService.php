@@ -38,7 +38,7 @@ class OtpService
 
         $last = OtpCode::where('identifier', $identifier)->where('purpose', $purpose)->latest('id')->first();
         $cooldown = $this->settings->int('otp_resend_cooldown_seconds');
-        if ($last?->last_sent_at && $last->last_sent_at->gt(now()->subSeconds($cooldown))) {
+        if ($cooldown > 0 && $last?->last_sent_at && $last->last_sent_at->gt(now()->subSeconds($cooldown))) {
             $wait = (int) ceil(now()->diffInSeconds($last->last_sent_at->copy()->addSeconds($cooldown), false));
             throw new OtpException("Please wait {$wait} seconds before requesting another code.", 'cooldown', max(1, $wait));
         }

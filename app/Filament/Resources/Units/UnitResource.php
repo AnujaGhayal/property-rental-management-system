@@ -121,8 +121,6 @@ class UnitResource extends Resource
             ->filters([
                 SelectFilter::make('property_id')->label('Property')->options(fn () => PropertyScope::properties(auth()->user(), 'units.manage')->orderBy('name')->pluck('name', 'id')->all()),
                 SelectFilter::make('status')->options(UnitStatus::options()),
-                SelectFilter::make('furnishing')->options(Furnishing::options()),
-                SelectFilter::make('bedrooms')->options(collect(range(0, 6))->mapWithKeys(fn ($n) => [$n => $n === 0 ? 'Studio' : "$n bedroom".($n > 1 ? 's' : '')])->all()),
             ])
             ->recordActions([EditAction::make(), DeleteAction::make()]);
     }

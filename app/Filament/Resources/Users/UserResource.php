@@ -114,7 +114,7 @@ class UserResource extends Resource
                 Select::make('status')->options(['active' => 'Active', 'suspended' => 'Suspended'])->default('active')->required()->native(false)
                     ->disabled(fn (?User $record) => $record !== null)
                     ->helperText('To suspend or reactivate an existing account use the action on the account page (a reason is recorded).'),
-                Select::make('notification_preference')->label('Notification preference')->options(NotificationChannel::options())->default('email')->required()->native(false),
+                Select::make('notification_preference')->label('Notification preference')->options(config('prms.sms_enabled') ? NotificationChannel::options() : ['email' => 'E-mail'])->default('email')->required()->native(false),
                 Toggle::make('email_verified')->label('E-mail verified')->helperText('Verified contact points can receive sign-in codes and notifications.'),
                 Toggle::make('phone_verified')->label('Phone verified'),
             ]),
@@ -248,8 +248,6 @@ class UserResource extends Resource
                 SelectFilter::make('role')->options(fn () => static::roleOptions())
                     ->query(fn (Builder $query, array $data) => filled($data['value']) ? $query->whereHas('roles', fn ($r) => $r->where('name', $data['value'])) : $query),
                 SelectFilter::make('status')->options(['active' => 'Active', 'suspended' => 'Suspended']),
-                SelectFilter::make('verification')->label('Landlord verification')->options(VerificationStatus::options())
-                    ->query(fn (Builder $query, array $data) => filled($data['value']) ? $query->whereHas('landlordDetail', fn ($d) => $d->where('verification_status', $data['value'])) : $query),
             ])
             ->recordActions([
                 ViewAction::make(),

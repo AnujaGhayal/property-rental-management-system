@@ -135,9 +135,18 @@ class OtpAuthTest extends TestCase
         $svc->verify($user->email, 'login', '123456');
     }
 
-    public function test_resend_has_a_cooldown_and_hourly_limit(): void
+    public function test_there_is_no_resend_wait_by_default_but_the_hourly_cap_applies(): void
     {
         Mail::fake();
+        $this->register()->assertRedirect(route('register.verify'));
+        foreach (range(1, 4) as $i) $this->post('/register/resend')->assertSessionHasNoErrors();   // immediate resends are allowed
+        $this->post('/register/resend')->assertSessionHasErrors('code');                           // 5 per hour reached
+    }
+
+    public function test_resend_cooldown_can_be_switched_on_in_settings(): void
+    {
+        Mail::fake();
+        app(\App\Services\SettingsService::class)->set('otp_resend_cooldown_seconds', 60);
         $this->register()->assertRedirect(route('register.verify'));
         $this->post('/register/resend')->assertSessionHasErrors('code'); // within cooldown
         foreach (range(1, 4) as $i) {

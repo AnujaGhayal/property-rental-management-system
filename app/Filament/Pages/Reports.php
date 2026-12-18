@@ -42,6 +42,9 @@ class Reports extends Page
 
     public ?array $data = [];
 
+    /** Hidden from the menu for now (the page, permission and exports still work if opened directly). Remove this method to show it again. */
+    public static function shouldRegisterNavigation(): bool { return false; }
+
     public static function canAccess(): bool
     {
         return ToolsKit::can('reports.view');

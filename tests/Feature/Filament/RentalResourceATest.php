@@ -91,8 +91,9 @@ class RentalResourceATest extends TestCase
         $this->actingAs($this->admin);
         Livewire::test(ListRentals::class)->filterTable('type', 'Midterm')->assertCanSeeTableRecords([$r])
             ->filterTable('type', 'Renewal')->assertCanNotSeeTableRecords([$r])
-            ->resetTableFilters()->filterTable('expiring', 30)->assertCanNotSeeTableRecords([$r])
-            ->resetTableFilters()->filterTable('property_id', $r->property_id)->assertCanSeeTableRecords([$r]);
+            ->assertTableFilterExists('status');
+        $t = Livewire::test(ListRentals::class)->instance()->getTable();
+        foreach (['expiring', 'property_id'] as $gone) $this->assertNull($t->getFilter($gone), "$gone filter should be removed");
     }
 
     public function test_staff_actions_upload_agreement_and_terminate(): void

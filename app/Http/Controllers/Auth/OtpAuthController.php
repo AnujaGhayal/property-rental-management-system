@@ -103,19 +103,22 @@ class OtpAuthController extends Controller
     {
         $email = $request->filled('email') ? OtpService::normalise($request->email) : null;
         $phone = $request->filled('phone') ? OtpService::normalise($request->phone) : null;
-        $request->merge(['email' => $email, 'phone' => $phone]);
+        $smsOn = (bool) config('prms.sms_enabled');
+        $request->merge(['email' => $email, 'phone' => $phone] + ($smsOn ? [] : ['verify_via' => 'email']));   // SMS off: e-mail is the only way to verify
 
         $data = $request->validate([
             'account_type' => ['required', Rule::in([Role::Landlord->value, Role::Tenant->value])],
             'name' => ['required', 'string', 'min:3', 'max:120', "regex:/^[\\pL\\pM .'\\-]+$/u"],
-            'email' => ['nullable', 'email:rfc', 'max:190', 'required_without:phone'],
-            'phone' => ['nullable', 'regex:/^\+[1-9]\d{7,14}$/', 'required_without:email'],
+            'email' => $smsOn ? ['nullable', 'email:rfc', 'max:190', 'required_without:phone'] : ['required', 'email:rfc', 'max:190'],
+            'phone' => $smsOn ? ['nullable', 'regex:/^\+[1-9]\d{7,14}$/', 'required_without:email'] : ['nullable', 'regex:/^\+[1-9]\d{7,14}$/', 'unique:users,phone'],
             'verify_via' => ['required', Rule::in(['email', 'sms'])],
             'terms' => ['accepted'],
         ], [
             'account_type.required' => 'Choose whether you are a landlord or a tenant.',
             'name.regex' => 'Name may contain letters, spaces, apostrophes, dots and hyphens only.',
             'email.required_without' => 'Enter an email address or a mobile number.',
+            'email.required' => 'Enter your email address — verification codes are sent by e-mail.',
+            'phone.unique' => 'This mobile number is already used by another account.',
             'phone.required_without' => 'Enter a mobile number or an email address.',
             'phone.regex' => 'Enter the mobile number with country code, e.g. +971501234567.',
             'terms.accepted' => 'You must accept the terms to create an account.',
@@ -124,7 +127,7 @@ class OtpAuthController extends Controller
         if ($data['verify_via'] === 'sms' && ! $phone) throw ValidationException::withMessages(['verify_via' => 'Provide a mobile number to verify by SMS.']);
 
         // Existing, still-unverified registration with the same contact may resume; anything else is a duplicate.
-        $existing = collect([$email ? User::where('email', $email)->first() : null, $phone ? User::where('phone', $phone)->first() : null])->filter()->unique('id');
+        $existing = collect([$email ? User::where('email', $email)->first() : null, $smsOn && $phone ? User::where('phone', $phone)->first() : null])->filter()->unique('id');
         $user = null;
         if ($existing->count() > 1) throw ValidationException::withMessages(['email' => 'These contact details belong to different accounts.']);
         if ($existing->count() === 1) {
@@ -204,6 +207,8 @@ class OtpAuthController extends Controller
         $id = OtpService::normalise($raw);
         if (str_contains($id, '@')) {
             if (! filter_var($id, FILTER_VALIDATE_EMAIL)) throw ValidationException::withMessages([$field => 'Enter a valid email address.']);
+        } elseif (! config('prms.sms_enabled')) {
+            throw ValidationException::withMessages([$field => 'Please enter your email address — verification codes are sent by e-mail.']);
         } elseif (! OtpService::isValidPhone($id)) {
             throw ValidationException::withMessages([$field => 'Enter a valid email address or a mobile number with country code (e.g. +971501234567).']);
         }

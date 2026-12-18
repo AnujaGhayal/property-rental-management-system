@@ -153,7 +153,7 @@ class MidTermRequestTest extends TestCase
         $this->rental->instalments()->first()->update(['status' => InstalmentStatus::Paid, 'paid_amount' => '30000']);
         $eff = today()->addDay();
         $before = $this->rental->instalments()->where('status', 'scheduled')->whereDate('due_date', '>=', $eff)->sum('amount');
-        $r = $this->req('change_payment_plan', ['new_instalment_count' => 3], ['effective_date' => $eff->toDateString()]);
+        $r = $this->req('change_payment_plan', ['new_instalment_count' => 3, 'end_date' => $this->rental->end_date->toDateString()], ['effective_date' => $eff->toDateString()]);
         $this->approveAndSign($r);
         $revised = $this->rental->refresh()->instalments()->where('label', 'like', 'Revised%')->get();
         $this->assertCount(3, $revised);
@@ -203,12 +203,35 @@ class MidTermRequestTest extends TestCase
     {
         $eff = today()->addDay();
         $before = $this->rental->instalments()->where('status', 'scheduled')->whereDate('due_date', '>=', $eff)->sum('amount');
-        $r = $this->req('change_payment_plan', ['new_instalment_count' => 'monthly'], ['effective_date' => $eff->toDateString()]);
+        $r = $this->req('change_payment_plan', ['new_instalment_count' => 'monthly', 'end_date' => $this->rental->end_date->toDateString()], ['effective_date' => $eff->toDateString()]);
         $this->approveAndSign($r);
         $revised = $this->rental->refresh()->instalments()->where('label', 'like', 'Revised%')->get();
         $months = max(1, (int) ceil($eff->copy()->startOfDay()->floatDiffInMonths($this->rental->end_date->copy()->addDay())));
         $this->assertGreaterThan(1, $revised->count());
         $this->assertCount($months, $revised);
         $this->assertEquals((float) $before, round($revised->sum('amount'), 2));
+    }
+
+    public function test_payment_plan_request_uses_the_tenants_end_date_to_finish_paying(): void
+    {
+        $eff = today()->addDay();
+        $end = $eff->copy()->addMonthsNoOverflow(3)->subDay();                     // pay everything within 3 months, well before the agreement ends
+        $before = $this->rental->instalments()->where('status', 'scheduled')->whereDate('due_date', '>=', $eff)->sum('amount');
+        $r = $this->req('change_payment_plan', ['new_instalment_count' => 'monthly', 'end_date' => $end->toDateString()], ['effective_date' => $eff->toDateString()]);
+        $this->approveAndSign($r);
+        $revised = $this->rental->refresh()->instalments()->where('label', 'like', 'Revised%')->orderBy('due_date')->get();
+        $this->assertCount(3, $revised, 'monthly over a 3-month window');
+        $this->assertTrue($revised->last()->due_date->lte($end));
+        $this->assertSame($end->toDateString(), $revised->last()->period_end->toDateString());
+        $this->assertEquals((float) $before, round($revised->sum('amount'), 2));
+    }
+
+    public function test_payment_plan_request_needs_an_end_date_inside_the_agreement(): void
+    {
+        $eff = today()->addDay();
+        foreach ([[], ['end_date' => $this->rental->end_date->copy()->addDay()->toDateString()]] as $extra) {
+            try { $this->req('change_payment_plan', ['new_instalment_count' => 2] + $extra, ['effective_date' => $eff->toDateString()]); $this->fail('accepted'); }
+            catch (ValidationException $e) { $this->assertArrayHasKey('payload.end_date', $e->errors()); }
+        }
     }
 }

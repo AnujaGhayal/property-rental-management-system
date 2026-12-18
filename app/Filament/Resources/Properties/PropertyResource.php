@@ -71,7 +71,7 @@ class PropertyResource extends Resource
         return $schema->components([
             Section::make('Property')->columns(['default' => 1, 'md' => 2])->schema([
                 TextInput::make('name')->required()->maxLength(160),
-                Select::make('type')->options(PropertyType::options())->required()->native(false),
+                Select::make('type')->options(PropertyType::residentialOptions())->required()->native(false),
                 Select::make('owner_id')->label('Owner (landlord)')->options(fn () => static::landlordOptions())->searchable()->native(false)
                     ->required($staff)->visible($staff)->disabled(fn (?Property $record) => $record !== null)
                     ->helperText('The owner cannot be changed after the property is created.'),
@@ -137,9 +137,6 @@ class PropertyResource extends Resource
             ])
             ->filters([
                 SelectFilter::make('status')->options(PropertyStatus::options()),
-                SelectFilter::make('type')->options(PropertyType::options()),
-                SelectFilter::make('city')->options(fn () => static::getEloquentQuery()->reorder()->distinct()->orderBy('city')->pluck('city', 'city')->all()),
-                SelectFilter::make('owner_id')->label('Owner')->options(fn () => static::landlordOptions())->searchable()->visible(fn () => auth()->user()?->isStaff()),
             ])
             ->recordActions([ViewAction::make(), EditAction::make()]);
     }

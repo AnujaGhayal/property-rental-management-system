@@ -98,12 +98,12 @@ class AgreementResource extends Resource
                 Html::make(fn (Agreement $a) => Ui::kv(['Tenant' => static::signature($a, 'tenant'), 'Landlord' => static::signature($a, 'landlord'), 'Content hash (SHA-256)' => $a->content_hash ?: 'Set when the first party signs'])),
                 Html::make(Ui::note('Signing is recorded from the secure approval page: you confirm with a one-time code sent to your verified e-mail or phone and type your full name. This is a recorded acknowledgement inside this system, not a certified electronic signature. Once one party signs, the document is locked.')),
             ]),
-            Section::make('Document')->schema([
+            Section::make('Document')->visible(false)->schema([
                 Html::make(fn (Agreement $a) => new HtmlString('<iframe sandbox title="Agreement preview" class="w-full rounded-lg border bg-white" style="height:28rem" srcdoc="'.e('<body style="font-family:sans-serif;font-size:14px;padding:12px">'.$a->body.'</body>').'"></iframe>')),
                 Html::make(fn (Agreement $a) => new HtmlString('<a class="text-primary-600 underline" target="_blank" rel="noopener" href="'.e(route('agreements.print', $a)).'">Open printable version</a>')),
             ]),
-            Section::make('Attachments')->schema([Html::make(fn (Agreement $a) => Ui::attachments($a))]),
-            Section::make('Amendments')->schema([
+            Section::make('Attachments')->visible(false)->schema([Html::make(fn (Agreement $a) => Ui::attachments($a))]),
+            Section::make('Amendments')->visible(false)->schema([
                 Html::make(function (Agreement $a) {
                     $rows = $a->amendments()->with('amendedAgreement')->latest('id')->get();
                     if ($rows->isEmpty()) return new HtmlString('<span class="text-sm text-gray-500">No amendments.</span>');
@@ -158,7 +158,7 @@ class AgreementResource extends Resource
     public static function actions(): array
     {
         return [
-            static::signAction(), static::requestSignaturesAction(), static::uploadAction(),
+            static::signAction(), static::requestSignaturesAction(),
             Action::make('print')->label('Print')->icon('heroicon-o-printer')->color('gray')->url(fn (Agreement $a) => route('agreements.print', $a), true),
         ];
     }
@@ -181,7 +181,6 @@ class AgreementResource extends Resource
             ])
             ->filters([
                 SelectFilter::make('status')->options(AgreementStatus::options()),
-                SelectFilter::make('kind')->options(['original' => 'Original', 'renewal' => 'Renewal', 'amendment' => 'Amendment']),
             ])
             ->recordActions([ViewAction::make(), static::signAction()])
             ->emptyStateHeading('No agreements yet');

@@ -5,7 +5,6 @@ namespace App\Filament\Resources\MidTermRequests\Pages;
 use App\Filament\Resources\MidTermRequests\MidTermRequestResource;
 use App\Filament\Support\Service;
 use App\Models\Rental;
-use App\Services\AttachmentService;
 use App\Services\MidTermRequestService;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
@@ -22,22 +21,25 @@ class CreateMidTermRequest extends CreateRecord
     protected function handleRecordCreation(array $data): Model
     {
         $tenant = \App\Filament\Support\OnBehalf::resolveTenant($data, 'midterm-requests.manage');
-        $rental = Rental::where('tenant_id', $tenant->id)->findOrFail($data['rental_id']);
-        $documents = $data['documents'] ?? [];
+        $rental = \App\Filament\Resources\MidTermRequests\MidTermRequestResource::matchRental($tenant->id, $data['rental_name'] ?? null);
+        if (! $rental) throw ValidationException::withMessages(['data.rental_name' => 'No rental was found for this tenant.']);
         // keep only the payload fields that belong to the chosen type
         $keep = ['add_occupant' => ['full_name', 'relationship', 'date_of_birth', 'nationality', 'id_number', 'phone', 'email'], 'remove_occupant' => ['occupant_id'],
-            'change_rent' => ['new_annual_rent'], 'change_payment_plan' => ['new_instalment_count'], 'early_termination' => ['reason'], 'change_terms' => ['terms_text'], 'other' => ['terms_text']][$data['type']] ?? [];
+            'change_rent' => ['new_annual_rent'], 'change_payment_plan' => ['new_instalment_count', 'end_date'], 'early_termination' => ['reason'], 'change_terms' => ['terms_text'], 'other' => ['terms_text']][$data['type'] ?? 'change_payment_plan'] ?? [];
         $payload = array_filter(array_intersect_key($data['payload'] ?? [], array_flip($keep)), fn ($v) => $v !== null && $v !== '');
+        if (($data['type'] ?? 'change_payment_plan') === 'change_payment_plan') {
+            // Simple form: the plan applies to the unpaid balance from today until the rental's own end date.
+            if (($data['payment_plan'] ?? 'monthly') === 'monthly') $payload['new_instalment_count'] = 'monthly';
+        }
         try {
             $req = app(MidTermRequestService::class)->submit($tenant, $rental, [
-                'type' => $data['type'], 'effective_date' => $data['effective_date'], 'title' => $data['title'] ?? null, 'details' => $data['details'] ?? '', 'payload' => $payload,
+                'type' => $data['type'] ?? 'change_payment_plan', 'effective_date' => $data['effective_date'], 'details' => $data['details'] ?? '', 'payload' => $payload,
             ]);
         } catch (ValidationException $e) {
             Notification::make()->danger()->title('Request not submitted')->body(Service::errors($e))->send();
-            throw ValidationException::withMessages(collect($e->errors())->mapWithKeys(fn ($m, $k) => ['data.'.($k === 'rental' ? 'rental_id' : $k) => $m])->all());
+            throw ValidationException::withMessages(collect($e->errors())->mapWithKeys(fn ($m, $k) => ['data.'.($k === 'rental' ? 'rental_name' : $k) => $m])->all());
         }
         \App\Filament\Support\OnBehalf::audit('mid_term_request.created_on_behalf', $req, $tenant);
-        if ($documents) app(AttachmentService::class)->attachStored($req, $documents, 'request_documents', auth()->user());
         return $req;
     }
 

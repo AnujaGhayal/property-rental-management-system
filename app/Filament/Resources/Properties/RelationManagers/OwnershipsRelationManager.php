@@ -53,7 +53,6 @@ class OwnershipsRelationManager extends RelationManager
                 ->validationMessages(['unique' => 'This owner already has an ownership record on this property.']),
             Select::make('ownership_type')->label('Ownership type')->required()->native(false)->default('freehold')
                 ->options(['freehold' => 'Freehold', 'leasehold' => 'Leasehold', 'co_owned' => 'Co-owned', 'company' => 'Company']),
-            TextInput::make('title_deed_number')->label('Title deed number')->required()->maxLength(80),
             TextInput::make('ownership_share')->label('Ownership share (%)')->numeric()->required()->default(100)->minValue(0.01)->maxValue(100)->step(0.01)->suffix('%'),
             DatePicker::make('acquired_on')->label('Acquired on')->native(false)->displayFormat('d M Y')->maxDate(today()),
             TextInput::make('authorised_signatory')->label('Authorised signatory')->maxLength(120),
@@ -71,9 +70,8 @@ class OwnershipsRelationManager extends RelationManager
 
     public function table(Table $table): Table
     {
-        return $table->recordTitleAttribute('title_deed_number')
+        return $table->recordTitleAttribute('owner_id')
             ->columns([
-                TextColumn::make('title_deed_number')->label('Title deed')->searchable(),
                 TextColumn::make('owner.name')->label('Owner'),
                 TextColumn::make('ownership_type')->label('Type')->badge()->formatStateUsing(fn ($state) => str($state)->headline()),
                 TextColumn::make('ownership_share')->label('Share')->suffix('%'),
@@ -85,7 +83,7 @@ class OwnershipsRelationManager extends RelationManager
                 CreateAction::make()->using(function (array $data, RelationManager $livewire): Model {
                     $docs = Arr::pull($data, 'deed_document');
                     if (! auth()->user()->isStaff()) $data['owner_id'] = $livewire->getOwnerRecord()->owner_id;
-                    $m = $livewire->getOwnerRecord()->ownerships()->create($data);
+                    $m = $livewire->getOwnerRecord()->ownerships()->create($data + ['title_deed_number' => '']);   // number no longer collected (column kept, empty)
                     app(AttachmentService::class)->attachStored($m, $docs, 'deed', auth()->user());
 
                     return $m;

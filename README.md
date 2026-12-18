@@ -28,6 +28,7 @@ For the scheduler (reminders, expiry, reservation release): `php artisan schedul
 |---|---|---|
 | `DB_*` | `127.0.0.1:3308`, db `prms`, user `prms` / `prms_dev_pass` | MySQL (the docker container created by `scripts/dev-services.sh`) |
 | `MAIL_*` | SMTP `127.0.0.1:1025` | MailHog |
+| `PRMS_SMS_ENABLED` | `false` | **SMS is switched off for now** (e-mail only). Set `true` to enable mobile sign-in/registration codes and SMS notifications again. |
 | `SMS_DRIVER` | `log` | `log` (local file), `twilio`, `array` (tests), `null` |
 | `TWILIO_SID/AUTH_TOKEN/FROM` | empty | needed only for `SMS_DRIVER=twilio` |
 | `DEFAULT_CURRENCY` | `AED` | default currency (also editable in Settings) |
@@ -58,9 +59,9 @@ Sign-in is OTP-only: enter the e-mail below at `/login`, read the 6-digit code i
 Seeded scenarios: a Midterm rental with partly-paid schedule (tenant1/Marina Heights 101), a second Midterm expiring in 25 days with a pending **Renewal** (tenant3), a **New Rental** application awaiting the landlord (tenant2/201), an accepted application whose agreement awaits signatures (tenant4/301), a pending **Mid-term Request** (tenant1 adds an occupant), dummy payments (one failed, one succeeded), pending landlord/property verifications.
 
 ## Main workflows (short)
-1. **Register / sign in** – `/register` (landlord or tenant) or `/login`; code by e-mail or SMS; resend with cooldown; limits on attempts.
-2. **Landlord**: complete profile → *Submit for verification* → add properties (title deed, buildings, units, images) → *Submit property* → admin verifies → units become searchable.
-3. **New Rental**: tenant *Search properties* → *Apply* (unit is reserved for 48 h) → landlord gets e-mail/SMS → *Review & decide* (secure page + OTP) → agreement generated → both sign (OTP) → deposit received + start date → rental active.
+1. **Register / sign in** – `/register` (landlord or tenant) or `/login`; code by e-mail (SMS is switched off for now; see `PRMS_SMS_ENABLED`); resend;  limits on attempts.
+2. **Landlord**: complete profile → *Submit for verification* → add properties (ownership details, buildings, units, images) → *Submit property* → admin verifies → units become searchable.
+3. **New Rental**: tenant *Search properties* → *Apply* (unit is reserved for 48 h) → landlord gets an e-mail → *Review & decide* (secure page + OTP) → agreement generated → both sign (OTP) → deposit received + start date → rental active.
 4. **Midterm** (admin): *Rentals → Register Midterm rental* wizard for contracts that pre-date the system.
 5. **Renewal**: tenant requests from an active rental → landlord accepts / rejects / counter-offers / asks for info → new linked rental + renewal agreement → signatures.
 6. **Mid-term Request**: tenant, active rental only → landlord decision → amendment agreement → signatures → change applied.
@@ -95,7 +96,7 @@ Other docs: [DATABASE_DESIGN.md](DATABASE_DESIGN.md), [PROJECT_ARCHITECTURE.md](
 ## Troubleshooting
 * **`Class … not found` / blank Filament page after pulling code** – `composer dump-autoload && php artisan optimize:clear`.
 * **No e-mail arrives** – is MailHog running (`scripts/dev-services.sh status`)? check `MAIL_PORT=1025`; failures are recorded in the *Notifications* page and `notification_logs.error`.
-* **"Please wait N seconds"** – OTP resend cooldown (60 s default; 5 codes/hour/contact). Change in Settings.
+* **"Please wait N seconds"** – OTP resend cooldown (off by default; set seconds in Settings). The limit of 5 codes/hour/contact still applies.
 * **MySQL connection refused** – `scripts/dev-services.sh start`; port is 3308 (not 3306).
 * **Tests exhaust memory** – `phpunit.xml` sets 1 GB; raise if your PHP build differs.
 * **Port 8000 in use** – use `php artisan serve --port=8001` and set `APP_URL`.

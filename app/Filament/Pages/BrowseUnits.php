@@ -71,19 +71,14 @@ class BrowseUnits extends Page implements HasTable
             ->filters([
                 SelectFilter::make('city')->options(fn () => Property::verified()->orderBy('city')->distinct()->pluck('city', 'city')->all())
                     ->query(fn (Builder $query, array $data) => $query->when($data['value'] ?? null, fn ($query, $v) => $query->whereHas('property', fn ($p) => $p->where('city', $v)))),
-                SelectFilter::make('property_type')->label('Property type')->options(PropertyType::options())
+                SelectFilter::make('property_type')->label('Property type')->options(PropertyType::residentialOptions())
                     ->query(fn (Builder $query, array $data) => $query->when($data['value'] ?? null, fn ($query, $v) => $query->whereHas('property', fn ($p) => $p->where('type', $v)))),
                 SelectFilter::make('bedrooms')->options(collect(range(0, 6))->mapWithKeys(fn ($n) => [$n => $n === 0 ? 'Studio' : $n.' bedroom'.($n > 1 ? 's' : '')])->all())
                     ->query(fn (Builder $query, array $data) => $filled($data, 'value') ? $query->where('bedrooms', (int) $data['value']) : $query),
-                SelectFilter::make('bathrooms')->options(collect(range(1, 5))->mapWithKeys(fn ($n) => [$n => $n.' bathroom'.($n > 1 ? 's' : '')])->all())
-                    ->query(fn (Builder $query, array $data) => $filled($data, 'value') ? $query->where('bathrooms', (int) $data['value']) : $query),
-                SelectFilter::make('furnishing')->options(Furnishing::options()),
                 Filter::make('rent')->label('Annual rent range')->columns(2)->schema([
                     TextInput::make('min')->label('Min rent')->numeric()->minValue(0), TextInput::make('max')->label('Max rent')->numeric()->minValue(0),
                 ])->query(fn (Builder $query, array $data) => $query->when($filled($data, 'min'), fn ($query) => $query->where('annual_rent', '>=', $data['min']))->when($filled($data, 'max'), fn ($query) => $query->where('annual_rent', '<=', $data['max'])))
                     ->indicateUsing(fn (array $data) => array_filter([$filled($data, 'min') ? 'Rent from '.Money::format($data['min']) : null, $filled($data, 'max') ? 'Rent up to '.Money::format($data['max']) : null])),
-                Filter::make('available')->label('Available by')->schema([DatePicker::make('by')->label('Available by')->native(false)])
-                    ->query(fn (Builder $query, array $data) => $query->when($data['by'] ?? null, fn ($query, $v) => $query->where(fn ($w) => $w->whereNull('available_from')->orWhereDate('available_from', '<=', $v)))),
             ])
             ->recordActions([
                 Action::make('details')->label('View details')->icon('heroicon-o-eye')->color('gray')

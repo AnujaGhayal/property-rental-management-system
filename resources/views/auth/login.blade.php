@@ -9,8 +9,8 @@
  <label><input type="radio" name="login_as" value="admin" @checked(old('login_as')==='admin')><span>Admin</span></label>
  <label><input type="radio" name="login_as" value="superadmin" @checked(old('login_as')==='superadmin')><span>Superadmin</span></label>
 </div>@error('login_as')<div class="err">{{ $message }}</div>@enderror
-<label for="identifier">Email or mobile number <small>(required)</small></label>
-<input id="identifier" name="identifier" type="text" inputmode="email" autocomplete="username" value="{{ old('identifier') }}" placeholder="you@example.com or +971501234567" required autofocus>
+<label for="identifier">{{ config('prms.sms_enabled') ? 'Email or mobile number' : 'Email address' }} <small>(required)</small></label>
+<input id="identifier" name="identifier" type="text" inputmode="email" autocomplete="username" value="{{ old('identifier') }}" placeholder="{{ config('prms.sms_enabled') ? 'you@example.com or +971501234567' : 'you@example.com' }}" required autofocus>
 @error('identifier')<div class="err">{{ $message }}</div>@enderror
 <button class="btn" type="submit">Send verification code</button>
 </form>

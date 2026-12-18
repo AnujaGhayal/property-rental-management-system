@@ -43,7 +43,7 @@ class ListUnits extends ListRecords
                             ->afterStateUpdated(fn (Set $set) => $set('building_id', null))
                             ->createOptionForm([
                                 TextInput::make('name')->required()->maxLength(160),
-                                \Filament\Forms\Components\Select::make('type')->options(\App\Enums\PropertyType::options())->required()->native(false),
+                                \Filament\Forms\Components\Select::make('type')->options(\App\Enums\PropertyType::residentialOptions())->required()->native(false),
                                 \Filament\Forms\Components\Select::make('owner_id')->label('Owner (landlord)')->required()->searchable()->native(false)->options(fn () => \App\Filament\Resources\Properties\PropertyResource::landlordOptions()),
                                 TextInput::make('address_line')->label('Address line')->required()->maxLength(255),
                                 TextInput::make('city')->required()->maxLength(80),

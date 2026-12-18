@@ -33,6 +33,7 @@
         <env name="DB_URL" value=""/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="SMS_DRIVER" value="array"/>
+        <env name="PRMS_SMS_ENABLED" value="true"/> <!-- the SMS code stays tested; tests of the OFF state override config(prms.sms_enabled) -->
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>

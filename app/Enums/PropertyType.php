@@ -19,6 +19,12 @@ enum PropertyType: string implements HasLabel, HasColor
     case Shop = 'shop';
     case Warehouse = 'warehouse';
 
+    /** The only property types offered in dropdowns and filters. The other cases stay in the enum so old records still load. */
+    public static function residentialOptions(): array
+    {
+        return collect([self::Apartment, self::Villa, self::Townhouse])->mapWithKeys(fn ($c) => [$c->value => $c->getLabel()])->all();
+    }
+
     public function colors(): array
     {
         return [];

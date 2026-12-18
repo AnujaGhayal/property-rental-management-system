@@ -80,15 +80,6 @@ class RentalResource extends Resource
             ->filters([
                 SelectFilter::make('type')->options(RentalType::options()),
                 SelectFilter::make('status')->options(RentalStatus::options()),
-                SelectFilter::make('expiring')->label('Expiring within')
-                    ->options([30 => '30 days', 15 => '15 days', 7 => '7 days', 1 => '1 day'])
-                    ->query(function (Builder $query, array $data) {
-                        if (! filled($data['value'])) return $query;
-
-                        return $query->where('status', RentalStatus::Active->value)->whereBetween('end_date', [today()->toDateString(), today()->addDays((int) $data['value'])->toDateString()]);
-                    }),
-                SelectFilter::make('property_id')->label('Property')->searchable()
-                    ->options(fn () => Property::whereIn('id', static::getEloquentQuery()->reorder()->select('rentals.property_id')->distinct())->orderBy('name')->pluck('name', 'id')->all()),
             ])
             ->recordActions([ViewAction::make(), ...RentalActions::all()]);
     }

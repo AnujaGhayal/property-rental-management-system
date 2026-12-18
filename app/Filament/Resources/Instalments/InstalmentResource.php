@@ -150,11 +150,6 @@ class InstalmentResource extends Resource
                     return $v === 'overdue' ? $query->whereIn('status', self::UNPAID)->whereDate('due_date', '<', today()) : $query->where('status', $v);
                 }),
                 Filter::make('overdue')->label('Overdue only')->toggle()->query(fn (Builder $query) => $query->whereIn('status', self::UNPAID)->whereDate('due_date', '<', today())),
-                SelectFilter::make('rental_id')->label('Rental')->visible(fn () => Viewer::is('staff'))->searchable()
-                    ->getSearchResultsUsing(fn (string $search) => Rental::with('unit.property')->whereHas('unit.property', fn ($p) => $p->where('name', 'like', "%$search%"))->limit(30)->get()->mapWithKeys(fn ($r) => [$r->id => '#'.$r->id.' '.$r->unit->full_label])->all())
-                    ->getOptionLabelUsing(fn ($value) => ($r = Rental::with('unit.property')->find($value)) ? '#'.$r->id.' '.$r->unit->full_label : $value),
-                Filter::make('due_between')->label('Due date range')->schema([DatePicker::make('from')->label('Due from')->native(false), DatePicker::make('until')->label('Due until')->native(false)])
-                    ->query(fn (Builder $query, array $data) => $query->when($data['from'] ?? null, fn ($query, $v) => $query->whereDate('due_date', '>=', $v))->when($data['until'] ?? null, fn ($query, $v) => $query->whereDate('due_date', '<=', $v))),
             ])
             ->recordActions([static::payNowAction(), static::recordManualAction(), static::changeStatusAction()])
             ->emptyStateHeading('No instalments');

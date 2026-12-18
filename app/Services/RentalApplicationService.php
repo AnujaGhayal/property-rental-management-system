@@ -60,7 +60,6 @@ class RentalApplicationService
                 'unit_id' => $unit->id, 'tenant_id' => $tenant->id, 'landlord_id' => $unit->property->owner_id,
                 'desired_start_date' => $start, 'duration_months' => $months, 'instalment_count' => $count,
                 'occupants_count' => $data['occupants_count'] ?? 1, 'has_pets' => $data['has_pets'] ?? false,
-                'employment_status' => $data['employment_status'] ?? null, 'employer' => $data['employer'] ?? null,
                 'monthly_income' => $data['monthly_income'] ?? null, 'message' => $data['message'] ?? null,
                 'status' => ApplicationStatus::Submitted,
                 'reservation_expires_at' => now()->addHours($this->settings->int('reservation_hours')),
