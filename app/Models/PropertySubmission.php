@@ -24,5 +24,6 @@ class PropertySubmission extends Model
     public function decider() { return $this->belongsTo(User::class, 'decided_by'); }
     public function landlord() { return $this->belongsTo(User::class, 'landlord_id'); }
     public function property() { return $this->belongsTo(Property::class); }
+    public function attachments() { return $this->morphMany(Attachment::class, 'attachable'); }
     public function approvals() { return $this->morphMany(ApprovalRequest::class, 'subject'); }
 }

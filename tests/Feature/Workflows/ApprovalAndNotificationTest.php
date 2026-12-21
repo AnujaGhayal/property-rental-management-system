@@ -245,7 +245,7 @@ class ApprovalAndNotificationTest extends TestCase
     {
         [, , , $approval] = $this->newApplication();
         $admin = $this->makeUser(Role::Admin);
-        \Spatie\Permission\Models\Role::findByName('admin')->revokePermissionTo('approvals.intervene');
+        $admin->revokePermissionTo('approvals.intervene');
         app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
         $this->expectException(AuthorizationException::class);
         app(ApprovalService::class)->decide($approval, $admin->refresh(), 'rejected', 'Not allowed', null, [], 'I want to');
@@ -284,6 +284,7 @@ class ApprovalAndNotificationTest extends TestCase
         $this->assertSame('cancelled', ApprovalRequest::where('approver_id', $admin2->id)->first()->status->value);
 
         $p = $this->makeProperty($landlord, PropertyStatus::Draft);
+        $this->attachTitleDeed($p);
         app(VerificationService::class)->submitProperty($p, $landlord);
         $this->assertSame(PropertyStatus::PendingVerification, $p->refresh()->status);
         $this->decide(ApprovalRequest::where('subject_id', $p->id)->where('approver_id', $admin2->id)->where('status', 'pending')->firstOrFail(), 'approved', 'Deed verified');
@@ -302,7 +303,7 @@ class ApprovalAndNotificationTest extends TestCase
 
         $landlord = $this->makeUser(Role::Landlord);
         $noDeed = \App\Models\Property::create(['owner_id' => $landlord->id, 'name' => 'No deed', 'type' => 'villa', 'address_line' => 'x', 'city' => 'Dubai', 'status' => PropertyStatus::Draft]);
-        try { $svc->submitProperty($noDeed, $landlord); $this->fail('no ownership'); } catch (ValidationException $e) { $this->assertStringContainsString('ownership', $e->errors()['property'][0]); }
+        try { $svc->submitProperty($noDeed, $landlord); $this->fail('no title deed'); } catch (ValidationException $e) { $this->assertStringContainsString('title deed', $e->errors()['property'][0]); }
 
         $ok = $this->makeProperty($landlord, PropertyStatus::Verified);
         try { $svc->submitProperty($ok, $landlord); $this->fail('already verified'); } catch (ValidationException) { $this->addToAssertionCount(1); }
@@ -313,6 +314,7 @@ class ApprovalAndNotificationTest extends TestCase
         $admin = $this->makeUser(Role::Admin);
         $landlord = $this->makeUser(Role::Landlord);
         $p = $this->makeProperty($landlord, PropertyStatus::Draft);
+        $this->attachTitleDeed($p);
         app(VerificationService::class)->submitProperty($p, $landlord);
         $this->decide($this->pendingApproval($p, $admin), 'info_requested', 'Upload the title deed copy');
         $this->assertSame(PropertyStatus::InfoRequested, $p->refresh()->status);

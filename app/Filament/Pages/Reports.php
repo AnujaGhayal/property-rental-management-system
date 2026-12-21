@@ -77,8 +77,8 @@ class Reports extends Page
         return Rental::query()
             ->when($this->f('landlord_id'), fn ($q, $v) => $q->where('rentals.landlord_id', $v))
             ->when($this->f('property_id'), fn ($q, $v) => $q->where('rentals.property_id', $v))
-            ->when($this->f('until'), fn ($q, $v) => $q->whereDate('rentals.start_date', '<=', $v))
-            ->when($this->f('from'), fn ($q, $v) => $q->whereDate('rentals.end_date', '>=', $v));
+            ->when($this->f('until'), fn ($q, $v) => $q->where('rentals.start_date', '<=', $v))
+            ->when($this->f('from'), fn ($q, $v) => $q->where('rentals.end_date', '>=', $v));
     }
 
     /** Instalments of rentals matching the landlord / property filters, restricted to the date range by due date. */
@@ -88,8 +88,8 @@ class Reports extends Page
             ->whereNotIn('instalments.status', [InstalmentStatus::Cancelled->value, InstalmentStatus::Waived->value])
             ->when($this->f('landlord_id'), fn ($q, $v) => $q->where('rentals.landlord_id', $v))
             ->when($this->f('property_id'), fn ($q, $v) => $q->where('rentals.property_id', $v))
-            ->when($this->f('from'), fn ($q, $v) => $q->whereDate('instalments.due_date', '>=', $v))
-            ->when($this->f('until'), fn ($q, $v) => $q->whereDate('instalments.due_date', '<=', $v));
+            ->when($this->f('from'), fn ($q, $v) => $q->where('instalments.due_date', '>=', $v))
+            ->when($this->f('until'), fn ($q, $v) => $q->where('instalments.due_date', '<=', $v));
     }
 
     public function occupancy(): array
@@ -143,7 +143,7 @@ class Reports extends Page
     public function overdueQuery(): Builder
     {
         return $this->instalments()->whereIn('instalments.status', [InstalmentStatus::Scheduled->value, InstalmentStatus::PartiallyPaid->value])
-            ->whereDate('instalments.due_date', '<', today()->toDateString())->select('instalments.*')->with(['rental.tenant', 'rental.property', 'rental.unit'])->orderBy('instalments.due_date');
+            ->where('instalments.due_date', '<', today()->toDateString())->select('instalments.*')->with(['rental.tenant', 'rental.property', 'rental.unit'])->orderBy('instalments.due_date');
     }
 
     public function overdue(): array
@@ -173,12 +173,12 @@ class Reports extends Page
         return [
             Action::make('exportOverdue')->label('Export overdue instalments (CSV)')->icon('heroicon-o-arrow-down-tray')->color('gray')
                 ->action(fn () => $this->csv('overdue-instalments', ['Rental', 'Property / unit', 'Tenant', 'Instalment', 'Due date', 'Days overdue', 'Outstanding'],
-                    $this->overdueQuery()->get()->map(fn (Instalment $i) => array_values(Arr::except($this->overdueRow($i), []))))),
+                    $this->overdueQuery()->lazy()->map(fn (Instalment $i) => array_values(Arr::except($this->overdueRow($i), []))))),
             Action::make('exportRentals')->label('Export rentals (CSV)')->icon('heroicon-o-arrow-down-tray')->color('gray')
                 ->action(fn () => $this->csv('rentals', ['Rental', 'Type', 'Status', 'Property', 'Unit', 'Landlord', 'Tenant', 'Start', 'End', 'Annual rent', 'Outstanding'],
                     $this->rentals()->with(['property', 'unit', 'landlord', 'tenant'])->withSum(['instalments as outstanding_sum' => fn ($q) => $q->whereIn('status', ['scheduled', 'partially_paid'])], 'amount')
                         ->withSum(['instalments as outstanding_paid' => fn ($q) => $q->whereIn('status', ['scheduled', 'partially_paid'])], 'paid_amount')
-                        ->orderBy('id')->get()->map(fn (Rental $r) => [$r->id, $r->type->value, $r->status->getLabel(), $r->property?->name, $r->unit?->unit_number, $r->landlord?->name, $r->tenant?->name,
+                        ->orderBy('id')->lazy()->map(fn (Rental $r) => [$r->id, $r->type->value, $r->status->getLabel(), $r->property?->name, $r->unit?->unit_number, $r->landlord?->name, $r->tenant?->name,
                             $r->start_date->toDateString(), $r->end_date->toDateString(), $r->annual_rent, Money::fromCents(Money::toCents($r->outstanding_sum ?? 0) - Money::toCents($r->outstanding_paid ?? 0))]))),
         ];
     }

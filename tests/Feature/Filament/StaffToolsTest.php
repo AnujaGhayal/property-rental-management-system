@@ -49,18 +49,17 @@ class StaffToolsTest extends TestCase
     {
         $landlord = $this->makeUser(Role::Landlord);
         $property = $this->makeProperty($landlord);
-        $building = \App\Models\Building::create(['property_id' => $property->id, 'name' => 'Tower B', 'floors' => 10]);
         $this->actingAs($this->admin());
 
-        Livewire::test(ListUnits::class)->callAction('bulkCreate', ['property_id' => $property->id, 'building_id' => $building->id, 'floor_from' => 1, 'floor_to' => 10, 'units_per_floor' => 7,
+        Livewire::test(ListUnits::class)->callAction('bulkCreate', ['property_id' => $property->id, 'floor_from' => 1, 'floor_to' => 10, 'units_per_floor' => 7,
             'first_position' => 1, 'bedrooms' => 1, 'bathrooms' => 1, 'furnishing' => 'unfurnished', 'annual_rent' => '60000', 'security_deposit' => '3000'])->assertHasNoActionErrors();
-        $this->assertSame(70, Unit::where('building_id', $building->id)->where('bedrooms', 1)->count());
-        $this->assertSame('available', Unit::where('building_id', $building->id)->first()->status->value);
+        $this->assertSame(70, Unit::where('property_id', $property->id)->where('bedrooms', 1)->count());
+        $this->assertSame('available', Unit::where('property_id', $property->id)->first()->status->value);
 
         // 2-bedrooms continue at position 08 so numbers never clash
-        Livewire::test(ListUnits::class)->callAction('bulkCreate', ['property_id' => $property->id, 'building_id' => $building->id, 'floor_from' => 1, 'floor_to' => 10, 'units_per_floor' => 3,
+        Livewire::test(ListUnits::class)->callAction('bulkCreate', ['property_id' => $property->id, 'floor_from' => 1, 'floor_to' => 10, 'units_per_floor' => 3,
             'first_position' => 8, 'bedrooms' => 2, 'bathrooms' => 2, 'furnishing' => 'unfurnished', 'annual_rent' => '90000', 'security_deposit' => '4500'])->assertHasNoActionErrors();
-        $this->assertSame(30, Unit::where('building_id', $building->id)->where('bedrooms', 2)->count());
+        $this->assertSame(30, Unit::where('property_id', $property->id)->where('bedrooms', 2)->count());
         $this->assertDatabaseHas('audit_logs', ['action' => 'units.bulk_created']);
     }
 
@@ -68,9 +67,9 @@ class StaffToolsTest extends TestCase
     {
         $landlord = $this->makeUser(Role::Landlord);
         $property = $this->makeProperty($landlord);
-        $this->makeUnit($property, ['unit_number' => '203'], false);
+        $this->makeUnit($property, ['unit_number' => '203']);
         $this->actingAs($this->admin());
-        Livewire::test(ListUnits::class)->callAction('bulkCreate', ['property_id' => $property->id, 'building_id' => null, 'floor_from' => 1, 'floor_to' => 3, 'units_per_floor' => 5,
+        Livewire::test(ListUnits::class)->callAction('bulkCreate', ['property_id' => $property->id, 'floor_from' => 1, 'floor_to' => 3, 'units_per_floor' => 5,
             'first_position' => 1, 'bedrooms' => 1, 'bathrooms' => 1, 'furnishing' => 'unfurnished', 'annual_rent' => '60000', 'security_deposit' => '3000']);
         $this->assertSame(1, Unit::where('property_id', $property->id)->count());   // only the pre-existing unit: nothing created
     }
@@ -113,8 +112,7 @@ class StaffToolsTest extends TestCase
             'instalment_count' => 1, 'occupants_count' => 1, 'confirm' => true])->call('create')->assertHasErrors();
         $this->assertSame(0, RentalApplication::count());
 
-        \Spatie\Permission\Models\Role::findByName('admin', 'web')->syncPermissions([]);   // role loses every permission
-        $this->actingAs($this->admin())->get('/portal/rental-applications/create')->assertForbidden();
+        $this->actingAs($this->admin([]))->get('/portal/rental-applications/create')->assertForbidden();
     }
 
     public function test_admin_raises_a_midterm_request_and_a_renewal_for_a_tenants_rental(): void
@@ -273,7 +271,7 @@ class StaffToolsTest extends TestCase
         $rental = $this->registerMidterm($unit, $tenant, null, ['original_start_date' => today()->subMonths(2)->toDateString(), 'end_date' => today()->subMonths(2)->addYear()->subDay()->toDateString()]);
         $rental->update(['status' => 'active']);
         $this->actingAs($tenant)->get('/portal/mid-term-requests/create')->assertOk()
-            ->assertSee('Start date of rental')->assertSee('End date of rental')->assertSee('How did you pay the rental amount?')->assertSee('Details (optional)')->assertSee('Amount paid so far')->assertSee('Remaining amount')->assertSee('Month-wise payments')
+            ->assertSee('Change effective from')->assertSee('Pay the balance by')->assertSee('Requested payment schedule')->assertSee('Message to the landlord')->assertSee('Amount paid so far')->assertSee('Remaining amount')->assertSee('Month-wise payments')
             ->assertDontSee('Effective date')->assertDontSee('Type of request')->assertDontSee('Supporting documents')->assertDontSee('>Title<', false);
         // dates are chosen by the tenant (not prefilled); details are optional
         $from = today()->addWeek()->toDateString();
@@ -313,7 +311,7 @@ class StaffToolsTest extends TestCase
 
     }
 
-    public function test_income_is_optional_on_an_application(): void
+    public function test_employer_and_income_are_optional_on_an_application(): void
     {
         [, , $unit] = $this->marketplace();
         $tenant = $this->makeUser(Role::Tenant);

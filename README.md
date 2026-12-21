@@ -60,7 +60,7 @@ Seeded scenarios: a Midterm rental with partly-paid schedule (tenant1/Marina Hei
 
 ## Main workflows (short)
 1. **Register / sign in** – `/register` (landlord or tenant) or `/login`; code by e-mail (SMS is switched off for now; see `PRMS_SMS_ENABLED`); resend;  limits on attempts.
-2. **Landlord**: complete profile → *Submit for verification* → add properties (ownership details, buildings, units, images) → *Submit property* → admin verifies → units become searchable.
+2. **Landlord**: complete profile → *Submit for verification* → add properties (ownership details, units, images) → *Submit property* → admin verifies → units become searchable.
 3. **New Rental**: tenant *Search properties* → *Apply* (unit is reserved for 48 h) → landlord gets an e-mail → *Review & decide* (secure page + OTP) → agreement generated → both sign (OTP) → deposit received + start date → rental active.
 4. **Midterm** (admin): *Rentals → Register Midterm rental* wizard for contracts that pre-date the system.
 5. **Renewal**: tenant requests from an active rental → landlord accepts / rejects / counter-offers / asks for info → new linked rental + renewal agreement → signatures.

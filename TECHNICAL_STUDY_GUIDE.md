@@ -176,7 +176,7 @@ The daily command `prms:sync-rentals` performs the date-driven transitions.
 ## 9. The three rental workflows (+ mid-term requests)
 
 ### 9.1 New Rental (tenant finds a unit and applies)
-1. Tenant (or staff on the tenant's behalf) opens *Apply for a unit*: chooses an **available unit in a verified property**, start date, **end date** (whole months, max 36), payment plan (Fixed 1–12, or Monthly), occupants, optional income (the old Employment status and Employer fields were removed), message.
+1. Tenant (or staff on the tenant's behalf) opens *Apply for a unit*: chooses an **available unit in a verified property**, start date, **end date** (whole months, max 36), payment plan (Fixed 1–12, or Monthly), occupants, optional employer and income (the old Employment status field was removed), message.
 2. `RentalApplicationService::submit` validates, **reserves the unit** (`units.status = reserved`, `reservation_expires_at`) and sends an approval request to the landlord.
 3. Landlord decides: **accept / reject / request info**. No answer → expires; hourly `prms:expire-reservations` releases the unit.
 4. Accept → a rental is created in `pending_agreement` with its instalment schedule, and an agreement (version 1) is generated.
@@ -491,7 +491,7 @@ Fields, in order: **Rental** (free-text box), **Start date of rental**, **End da
 - SMS everywhere (e-mail only); the 36-second resend wait; the notification bell; Reports.
 - Dashboard and Payments Receipt buttons; "Resend notification" on approvals (policy `resend` excludes tenants).
 - Add a property: Title deed number, non-home property types.
-- Rental application: Employment status and Employer.
+- Rental application: Employment status.
 - Mid-term request: Type, Title, Supporting documents, Effective date, Duration dropdown.
 - Search filters: Bathrooms, Furnishing, Available by.
 - Agreement view: Document, Attachments, Amendments sections.

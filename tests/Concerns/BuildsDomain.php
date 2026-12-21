@@ -8,7 +8,6 @@ use App\Enums\Role;
 use App\Enums\UnitStatus;
 use App\Enums\VerificationStatus;
 use App\Models\ApprovalRequest;
-use App\Models\Building;
 use App\Models\OtpCode;
 use App\Models\Property;
 use App\Models\PropertyOwnership;
@@ -24,6 +23,8 @@ use Illuminate\Support\Facades\Hash;
 /** Helpers that build realistic domain data for the feature tests. */
 trait BuildsDomain
 {
+    use AttachesTitleDeeds, GrantsAdminPermissions;
+
     private int $seq = 0;
 
     protected function seedBase(): void
@@ -38,6 +39,7 @@ trait BuildsDomain
         $u = User::create($attrs + ['name' => ucfirst($role->value).' User '.$n, 'email' => "{$role->value}{$n}@test.local", 'phone' => '+97150'.str_pad((string) random_int(1000000, 9999999), 7, '0'),
             'email_verified_at' => now(), 'phone_verified_at' => now(), 'status' => 'active', 'notification_preference' => 'email']);
         $u->assignRole($role->value);
+        if ($role === Role::Admin) $this->grantDefaultAdminPermissions($u);
         $u->profile()->create(['id_number' => '784-'.$n]);
         if ($role === Role::Landlord) $u->landlordDetail()->create(['verification_status' => VerificationStatus::Verified, 'verified_at' => now()]);
         if ($role === Role::Tenant) $u->tenantDetail()->create(['monthly_income' => 30000]);
@@ -58,10 +60,9 @@ trait BuildsDomain
         return $p;
     }
 
-    protected function makeUnit(Property $p, array $attrs = [], bool $withBuilding = true): Unit
+    protected function makeUnit(Property $p, array $attrs = []): Unit
     {
-        $b = $withBuilding ? Building::firstOrCreate(['property_id' => $p->id, 'name' => 'Tower A'], ['floors' => 10]) : null;
-        return Unit::create($attrs + ['property_id' => $p->id, 'building_id' => $b?->id, 'unit_number' => (string) (100 + ++$this->seq), 'bedrooms' => 2, 'bathrooms' => 2,
+        return Unit::create($attrs + ['property_id' => $p->id, 'unit_number' => (string) (100 + ++$this->seq), 'bedrooms' => 2, 'bathrooms' => 2,
             'annual_rent' => '120000.00', 'security_deposit' => '6000.00', 'status' => UnitStatus::Available]);
     }
 

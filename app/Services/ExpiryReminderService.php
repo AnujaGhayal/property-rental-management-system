@@ -17,7 +17,7 @@ class ExpiryReminderService
         $today = Carbon::parse($today ?? today())->startOfDay();
         $days = $this->settings->intList('expiry_reminder_days');
         $sent = 0;
-        Rental::with('tenant', 'landlord', 'unit')->where('status', RentalStatus::Active->value)->get()->each(function (Rental $r) use ($today, $days, &$sent) {
+        Rental::with('tenant', 'landlord', 'unit')->where('status', RentalStatus::Active->value)->lazyById(500)->each(function (Rental $r) use ($today, $days, &$sent) {
             $left = $r->daysUntilExpiry($today);
             if (! in_array($left, $days, true)) return;
             $type = "expiry_{$left}d_r{$r->id}";

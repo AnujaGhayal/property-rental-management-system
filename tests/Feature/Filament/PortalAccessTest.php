@@ -74,7 +74,7 @@ class PortalAccessTest extends TestCase
         Livewire::test(LandlordStats::class)->assertSee('My properties');
         $stats = (new \ReflectionMethod(LandlordStats::class, 'getStats'))->invoke(app(LandlordStats::class));
         $this->assertSame(1, $stats[0]->getValue()); // only landlord 1's property
-        $this->assertSame(1, $stats[2]->getValue()); // one unit
+        $this->assertSame(1, $stats[1]->getValue()); // one unit
         $this->actingAs($this->super);
         $stats = (new \ReflectionMethod(SuperadminStats::class, 'getStats'))->invoke(app(SuperadminStats::class));
         $this->assertSame(2, $stats[4]->getValue()); // both properties
@@ -107,8 +107,6 @@ class PortalAccessTest extends TestCase
 
     public function test_admin_without_permissions_sees_empty_scoped_lists(): void
     {
-        \Spatie\Permission\Models\Role::findByName('admin', 'web')->syncPermissions([]);
-        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
         $bare = $this->admin([]);
         $this->actingAs($bare)->get('/portal/instalments')->assertForbidden();
         $this->actingAs($bare)->get('/portal/payments')->assertForbidden();

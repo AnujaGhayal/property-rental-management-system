@@ -41,13 +41,17 @@ final class OnBehalf
             ->getOptionLabelUsing(fn ($value) => ($u = User::find($value)) ? $label($u) : null)
             ->afterStateUpdated(fn ($state, \Filament\Schemas\Components\Utilities\Set $set) => $set('rental_id', null))
             ->createOptionForm([
-                \Filament\Forms\Components\TextInput::make('name')->required()->minLength(3)->maxLength(160),
+                \Filament\Forms\Components\TextInput::make('name')->required()->minLength(3)->maxLength(160)->rule(new \App\Rules\PersonName),
                 \Filament\Forms\Components\TextInput::make('email')->email()->maxLength(190)->unique('users', 'email')->requiredWithout('phone'),
-                \Filament\Forms\Components\TextInput::make('phone')->maxLength(30)->unique('users', 'phone')->requiredWithout('email')->helperText('E-mail or mobile (or both). The tenant signs in with a one-time code sent there.'),
+                \Filament\Forms\Components\TextInput::make('phone')->maxLength(30)->tel()->rule(new \App\Rules\InternationalPhone)->unique('users', 'phone')->requiredWithout('email')->helperText('E-mail or mobile (or both). The tenant signs in with a one-time code sent there.'),
             ])->createOptionModalHeading('Add a tenant who has no account yet')
             ->createOptionAction(fn ($action) => $action->visible(fn () => self::staff() && Viewer::can('tenants.manage')))
             ->createOptionUsing(function (array $data) {
                 abort_unless(self::staff() && Viewer::can('tenants.manage'), 403);
+                $data['email'] = filled($data['email'] ?? null) ? mb_strtolower(trim($data['email'])) : null;
+                $data['phone'] = filled($data['phone'] ?? null) ? \App\Services\OtpService::normalise($data['phone']) : null;
+                if ($data['email'] && User::where('email', $data['email'])->exists()) throw ValidationException::withMessages(['email' => 'An account already uses this e-mail address.']);
+                if ($data['phone'] && User::where('phone', $data['phone'])->exists()) throw ValidationException::withMessages(['phone' => 'An account already uses this mobile number.']);
                 $u = User::create(['name' => $data['name'], 'email' => $data['email'] ?? null, 'phone' => $data['phone'] ?? null, 'status' => 'active',
                     'password' => \Illuminate\Support\Str::random(40), 'email_verified_at' => ! empty($data['email']) ? now() : null, 'phone_verified_at' => ! empty($data['phone']) ? now() : null]);
                 $u->assignRole(Role::Tenant->value);

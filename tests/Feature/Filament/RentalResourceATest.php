@@ -27,7 +27,7 @@ class RentalResourceATest extends TestCase
     {
         parent::setUp();
         $this->setUpPeople();
-        $this->unit = $this->unit($this->property($this->landlord), $this->building($this->property($this->landlord, 'Second')) , '101');
+        $this->unit = $this->unit($this->property($this->landlord), '101');
         $this->start = today()->subMonths(4)->startOfDay();
     }
 
@@ -52,7 +52,7 @@ class RentalResourceATest extends TestCase
     {
         $r = $this->register();
         $other = $this->person('Other Tenant', 't2@t.test', '+971500000022', \App\Enums\Role::Tenant);
-        $unit2 = $this->unit($this->property($this->landlord2, 'Theirs'), null, '5');
+        $unit2 = $this->unit($this->property($this->landlord2, 'Theirs'), '5');
         $r2 = $this->register($unit2, $other);
 
         foreach ([$this->super, $this->admin] as $u) {
@@ -72,7 +72,7 @@ class RentalResourceATest extends TestCase
         $this->actingAs($this->admin)->get('/portal/rentals/create')->assertOk();
         // no staff actions for owners
         $this->actingAs($this->landlord);
-        Livewire::test(ViewRental::class, ['record' => $r->id])->assertActionHidden('terminate')->assertActionHidden('uploadAgreement');
+        Livewire::test(ViewRental::class, ['record' => $r->id])->assertActionHidden('uploadAgreement')->assertActionDoesNotExist('terminate');
     }
 
     public function test_view_page_shows_midterm_summary_schedule_and_missing_document_warning(): void
@@ -96,7 +96,7 @@ class RentalResourceATest extends TestCase
         foreach (['expiring', 'property_id'] as $gone) $this->assertNull($t->getFilter($gone), "$gone filter should be removed");
     }
 
-    public function test_staff_actions_upload_agreement_and_terminate(): void
+    public function test_staff_uploads_the_missing_agreement_document_and_there_is_no_direct_terminate(): void
     {
         \Illuminate\Support\Facades\Storage::fake('private');
         $r = $this->register();
@@ -107,10 +107,8 @@ class RentalResourceATest extends TestCase
         $this->assertFalse($r->agreement_document_missing);
         $this->assertSame(1, $r->currentAgreement()->attachments()->count());
 
-        Livewire::test(ViewRental::class, ['record' => $r->id])->callAction('terminate', data: ['effective_date' => today()->toDateString(), 'reason' => 'no'])->assertHasActionErrors(['reason']);
-        Livewire::test(ViewRental::class, ['record' => $r->id])->callAction('terminate', data: ['effective_date' => today()->toDateString(), 'reason' => 'Mutual agreement to end early'])->assertHasNoActionErrors();
-        $this->assertSame(RentalStatus::Terminated, $r->fresh()->status);
-        $this->assertDatabaseHas('audit_logs', ['action' => 'rental.terminated', 'reason' => 'Mutual agreement to end early']);
+        Livewire::test(ViewRental::class, ['record' => $r->id])->assertActionHidden('uploadAgreement')   // only one document per agreement
+            ->assertActionDoesNotExist('terminate');                                                      // early termination goes through a mid-term request
     }
 
     private function wizardData(array $o = []): array
@@ -176,7 +174,7 @@ class RentalResourceATest extends TestCase
 
     public function test_wizard_forbidden_for_non_midterm_staff_and_other_roles(): void
     {
-        \Spatie\Permission\Models\Role::findByName('admin')->revokePermissionTo('rentals.midterm');
+        $this->admin->revokePermissionTo('rentals.midterm');
         app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
         $this->actingAs($this->admin->fresh())->get('/portal/rentals/create')->assertForbidden();
         $this->actingAs($this->tenant)->get('/portal/rentals/create')->assertForbidden();

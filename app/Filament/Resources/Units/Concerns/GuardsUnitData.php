@@ -15,15 +15,13 @@ trait GuardsUnitData
     protected function guardUnit(array $data, ?Unit $unit): array
     {
         $property = PropertyScope::assertProperty($data['property_id'] ?? null, 'units.manage');
-        $building = PropertyScope::assertBuilding($data['building_id'] ?? null, $property);
-        $data['building_id'] = $building?->id;
+        unset($data['building_id'], $data['legacy_building_id']);
 
         if ($unit && (int) $unit->property_id !== (int) $property->id && $unit->rentals()->exists()) {
             throw ValidationException::withMessages(['data.property_id' => 'A unit with rentals cannot be moved to another property.']);
         }
 
         $dup = Unit::withTrashed()->where('property_id', $property->id)->where('unit_number', $data['unit_number'])
-            ->when($building, fn ($q) => $q->where('building_id', $building->id), fn ($q) => $q->whereNull('building_id'))
             ->when($unit, fn ($q) => $q->where('id', '!=', $unit->id))->exists();
         if ($dup) {
             throw ValidationException::withMessages(['data.unit_number' => 'A unit numbered “'.$data['unit_number'].'” already exists here. Unit numbers must be unique.']);
@@ -31,6 +29,8 @@ trait GuardsUnitData
 
         if ($unit && in_array($unit->status, [UnitStatus::Reserved, UnitStatus::Occupied], true)) {
             unset($data['status']);                                   // system-controlled
+        } elseif (! $unit) {
+            $data['status'] = UnitStatus::Available->value;
         } elseif (! in_array($data['status'] ?? 'available', [UnitStatus::Available->value, UnitStatus::Unavailable->value], true)) {
             throw ValidationException::withMessages(['data.status' => 'Units can only be set to available or unavailable. Reserved and occupied are controlled by the rental workflow.']);
         }

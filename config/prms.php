@@ -33,15 +33,9 @@ return [
 
     'permissions' => [
         'users.manage', 'admins.manage', 'landlords.manage', 'tenants.manage', 'landlords.verify',
-        'properties.manage', 'properties.verify', 'buildings.manage', 'units.manage',
+        'properties.manage', 'properties.verify', 'units.manage',
         'rentals.view', 'rentals.midterm', 'rentals.manage', 'applications.manage', 'renewals.manage', 'midterm-requests.manage',
         'agreements.manage', 'payments.manage', 'reports.view', 'audit.view', 'settings.manage', 'permissions.manage', 'approvals.intervene',
     ],
 
-    // Permissions granted to the Admin role by default (Superadmin can change these).
-    'admin_permissions' => [
-        'landlords.manage', 'tenants.manage', 'landlords.verify', 'properties.manage', 'properties.verify', 'buildings.manage', 'units.manage',
-        'rentals.view', 'rentals.midterm', 'rentals.manage', 'applications.manage', 'renewals.manage', 'midterm-requests.manage',
-        'agreements.manage', 'payments.manage', 'reports.view', 'approvals.intervene',
-    ],
 ];

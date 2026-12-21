@@ -51,14 +51,13 @@ class BrowseUnits extends Page implements HasTable
     {
         $filled = fn (array $d, string $k) => isset($d[$k]) && $d[$k] !== '' && $d[$k] !== null;
         return $table
-            ->query(fn () => Unit::searchable()->with(['property', 'building']))
+            ->query(fn () => Unit::searchable()->with('property'))
             ->defaultSort('annual_rent')
             ->columns([
                 TextColumn::make('property.name')->label('Property')->searchable()->weight('bold')
                     ->description(fn (Unit $u) => collect([$u->property->area, $u->property->city])->filter()->implode(', ')),
                 TextColumn::make('property.area')->label('Area')->searchable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('property.city')->label('City')->searchable()->toggleable(isToggledHiddenByDefault: true),
-                TextColumn::make('building.name')->label('Building')->placeholder('—'),
                 TextColumn::make('unit_number')->label('Unit')->searchable(),
                 TextColumn::make('bedrooms')->label('Beds')->sortable(),
                 TextColumn::make('bathrooms')->label('Baths')->sortable(),
@@ -76,7 +75,7 @@ class BrowseUnits extends Page implements HasTable
                 SelectFilter::make('bedrooms')->options(collect(range(0, 6))->mapWithKeys(fn ($n) => [$n => $n === 0 ? 'Studio' : $n.' bedroom'.($n > 1 ? 's' : '')])->all())
                     ->query(fn (Builder $query, array $data) => $filled($data, 'value') ? $query->where('bedrooms', (int) $data['value']) : $query),
                 Filter::make('rent')->label('Annual rent range')->columns(2)->schema([
-                    TextInput::make('min')->label('Min rent')->numeric()->minValue(0), TextInput::make('max')->label('Max rent')->numeric()->minValue(0),
+                    TextInput::make('min')->label('Min rent')->numeric()->minValue(0)->maxValue(9999999999.99), TextInput::make('max')->label('Max rent')->numeric()->minValue(0)->maxValue(9999999999.99),
                 ])->query(fn (Builder $query, array $data) => $query->when($filled($data, 'min'), fn ($query) => $query->where('annual_rent', '>=', $data['min']))->when($filled($data, 'max'), fn ($query) => $query->where('annual_rent', '<=', $data['max'])))
                     ->indicateUsing(fn (array $data) => array_filter([$filled($data, 'min') ? 'Rent from '.Money::format($data['min']) : null, $filled($data, 'max') ? 'Rent up to '.Money::format($data['max']) : null])),
             ])
@@ -100,7 +99,7 @@ class BrowseUnits extends Page implements HasTable
         return new HtmlString($gallery
             .Ui::kv([
                 'Property' => $u->property->name.' ('.$u->property->type->getLabel().')', 'Location' => collect([$u->property->address_line, $u->property->area, $u->property->city])->filter()->implode(', '),
-                'Building / unit' => ($u->building?->name ? $u->building->name.' · ' : '').'Unit '.$u->unit_number.($u->floor !== null ? ' · floor '.$u->floor : ''),
+                'Unit' => 'Unit '.$u->unit_number.($u->floor !== null ? ' · floor '.$u->floor : ''),
                 'Bedrooms / bathrooms' => $u->bedrooms.' / '.$u->bathrooms, 'Area' => $u->area_sqm ? $u->area_sqm.' m²' : null, 'Furnishing' => $u->furnishing->getLabel(),
                 'Annual rent' => Money::format($u->annual_rent), 'Security deposit' => Money::format($u->security_deposit),
                 'Available from' => $u->available_from?->format('d M Y') ?? 'Now',

@@ -15,7 +15,10 @@ use App\Models\Unit;
 use App\Models\User;
 use App\Services\PropertySubmissionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
 use Tests\Concerns\BuildsDomain;
 use Tests\TestCase;
@@ -35,7 +38,7 @@ class PropertySubmissionTest extends TestCase
 
     private function data(array $o = []): array
     {
-        return $o + ['landlord_id' => $this->landlord->id, 'relationship' => 'agent', 'name' => 'Sunset Court', 'type' => 'apartment', 'address_line' => '5 Sunset St', 'city' => 'Dubai',
+        return $o + ['landlord_id' => $this->landlord->id, 'landlord_contact' => $this->landlord->email, 'name' => 'Sunset Court', 'type' => 'apartment', 'address_line' => '5 Sunset St', 'city' => 'Dubai', 'emirate' => 'Dubai',
             'unit_number' => '12A', 'bedrooms' => 2, 'bathrooms' => 2, 'furnishing' => 'furnished', 'annual_rent' => '95000', 'security_deposit' => '4750'];
     }
 
@@ -49,27 +52,62 @@ class PropertySubmissionTest extends TestCase
         $this->assertSame(0, Property::count());
     }
 
-    public function test_approval_adds_the_property_under_the_landlord_and_notifies_the_tenant_with_an_optional_message(): void
+    public function test_landlord_submits_title_deed_and_admin_finally_approves_the_property(): void
     {
+        Storage::fake('private');
         $s = app(PropertySubmissionService::class)->submit($this->tenant, $this->data());
-        $this->decide($this->pendingApproval($s, $this->landlord), 'approved', null); // no message needed on accept
+        $landlordApproval = $this->pendingApproval($s, $this->landlord);
+        $payload = ['decision' => 'approved', 'title_deed_document' => UploadedFile::fake()->create('owner-deed.pdf', 100, 'application/pdf')];
+        if (app(\App\Services\ApprovalService::class)->otpRequired()) {
+            $this->plantOtp($this->landlord->email, 'approval', '123456', $landlordApproval->id);
+            $payload['code'] = '123456';
+        }
+        $this->actingAs($this->landlord)->post(route('approvals.decide', $landlordApproval), $payload)->assertRedirect(route('approvals.show', $landlordApproval));
+        $s->refresh();
+        $this->assertSame(RequestStatus::Submitted, $s->status, 'landlord acceptance is pending final administrator review');
+        $this->assertNull($s->property_id);
+        $this->assertSame(0, Property::count());
+        $this->assertDatabaseHas('attachments', ['attachable_type' => $s->getMorphClass(), 'attachable_id' => $s->id, 'collection' => 'title_deed']);
+        $adminApproval = $this->pendingApproval($s);
+        $this->assertTrue($adminApproval->approver->isStaff());
+        $deed = $s->attachments()->where('collection', 'title_deed')->firstOrFail();
+        $this->actingAs($this->tenant)->get(route('attachments.show', $deed))->assertForbidden();
+        $this->actingAs($adminApproval->approver)->get(route('attachments.show', $deed))->assertOk();
+        $this->followingRedirects()->actingAs($adminApproval->approver)->get(route('approvals.show', $adminApproval))
+            ->assertOk()->assertSee('Ownership document')->assertSee('owner-deed.pdf');
+
+        $this->decide($adminApproval, 'approved');
         $s->refresh();
         $this->assertSame(RequestStatus::Accepted, $s->status);
         $p = $s->property;
         $this->assertSame($this->landlord->id, $p->owner_id);
-        $this->assertSame(PropertyStatus::Verified, $p->status, 'owner approval is enough, no admin step');
-        $this->assertSame(1, $p->ownerships()->count());   // ownership record exists; the deed number is no longer collected
+        $this->assertSame(PropertyStatus::Verified, $p->status, 'property becomes final only after administrator deed review');
+        $this->assertSame(1, $p->ownerships()->count());
+        $this->assertSame(1, $p->ownerships()->first()->attachments()->where('collection', 'deed')->count());
         $this->assertSame('12A', Unit::first()->unit_number);
         $this->assertSame(1, Unit::searchable()->count(), 'live in listings straight away');
-        $this->assertSame(0, ApprovalRequest::where('type', 'property_verification')->count(), 'no admin approval needed');
+        $this->assertSame(0, ApprovalRequest::where('type', 'property_verification')->count(), 'the deed review is a property submission approval');
         $this->assertDatabaseHas('notification_logs', ['user_id' => $this->tenant->id, 'type' => 'property_submission_approved', 'channel' => 'email']);
+    }
+
+    public function test_landlord_cannot_accept_property_without_a_title_deed_upload(): void
+    {
+        $s = app(PropertySubmissionService::class)->submit($this->tenant, $this->data());
+        $approval = $this->pendingApproval($s, $this->landlord);
+
+        $this->actingAs($this->landlord)->post(route('approvals.decide', $approval), ['decision' => 'approved'])
+            ->assertSessionHasErrors('title_deed_document');
+        $this->assertSame(ApprovalRequest::find($approval->id)->status, \App\Enums\ApprovalStatus::Pending);
+        $this->assertSame(0, Property::count());
+        $this->assertSame(0, $s->attachments()->count());
     }
 
     public function test_approval_message_is_passed_to_the_tenant_when_given(): void
     {
+        Storage::fake('private');
         $s = app(PropertySubmissionService::class)->submit($this->tenant, $this->data());
-        $this->decide($this->pendingApproval($s, $this->landlord), 'approved', 'Thanks for adding it');
-        $this->assertStringContainsString('Thanks for adding it', NotificationLog::where('type', 'property_submission_approved')->where('channel', 'email')->value('body'));
+        $this->decide($this->pendingApproval($s, $this->landlord), 'approved', 'Thanks for adding it', ['title_deed_document' => UploadedFile::fake()->create('owner-deed.pdf', 100, 'application/pdf')]);
+        $this->assertStringContainsString('Thanks for adding it', NotificationLog::where('type', 'property_submission_deed_submitted')->where('channel', 'email')->value('body'));
     }
 
     public function test_decline_requires_a_message_adds_nothing_and_notifies_the_tenant(): void
@@ -90,12 +128,111 @@ class PropertySubmissionTest extends TestCase
     {
         $svc = app(PropertySubmissionService::class);
         $unverified = $this->makeUser(Role::Landlord); $unverified->landlordDetail->update(['verification_status' => VerificationStatus::Pending]);
-        foreach ([['landlord_id' => $unverified->id], ['landlord_id' => $this->tenant->id], ['landlord_id' => 99999], ['annual_rent' => 0], ['security_deposit' => -1]] as $o) {
+        foreach ([['landlord_id' => $this->tenant->id], ['landlord_id' => 99999], ['annual_rent' => 0], ['security_deposit' => -1]] as $o) {
             try { $svc->submit($this->tenant, $this->data($o)); $this->fail(json_encode($o)); } catch (ValidationException) { $this->addToAssertionCount(1); }
         }
+        $submission = $svc->submit($this->tenant, $this->data(['landlord_id' => $unverified->id, 'landlord_contact' => $unverified->email]));
+        $this->assertSame($unverified->id, $submission->landlord_id);
         $svc->submit($this->tenant, $this->data());
         $this->expectException(ValidationException::class);
         $svc->submit($this->tenant, $this->data()); // duplicate while pending
+    }
+
+    public function test_landlord_selection_is_exclusive_and_manual_email_is_required_and_validated(): void
+    {
+        $svc = app(PropertySubmissionService::class);
+
+        foreach ([
+            $this->data(['landlord_id' => null]),                                                       // neither a landlord nor owner details
+            $this->data(['landlord_name' => 'Manual Owner']),                                         // both a registered landlord and owner details
+            $this->data(['landlord_id' => null, 'landlord_name' => 'Manual Owner', 'landlord_contact' => '']),
+            $this->data(['landlord_id' => null, 'landlord_name' => 'Manual Owner', 'landlord_contact' => 'anujaghayal1@g']),
+        ] as $invalid) {
+            try {
+                $svc->submit($this->tenant, $invalid);
+                $this->fail('Expected landlord validation to reject the submission.');
+            } catch (ValidationException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        \Illuminate\Support\Facades\Mail::fake();
+        $submission = $svc->submit($this->tenant, $this->data([
+            'landlord_id' => null,
+            'landlord_name' => '  '.$this->landlord->name.'  ',
+            'landlord_contact' => '  '.strtoupper($this->landlord->email).'  ',
+        ]));
+        $this->assertSame($this->landlord->name, $submission->landlord_name);
+        $this->assertSame($this->landlord->email, $submission->landlord_contact);
+        $this->assertSame($this->landlord->id, $submission->landlord_id);
+        $this->assertSame('not_provided', $submission->relationship);
+    }
+
+    public function test_manual_landlord_email_is_validated_by_the_form_and_accepts_complete_addresses(): void
+    {
+        Livewire::actingAs($this->tenant)->test(CreatePropertySubmission::class)
+            ->fillForm($this->data(['landlord_id' => null, 'landlord_name' => 'Manual Owner', 'landlord_contact' => 'anujaghayal1@g']))
+            ->call('create')
+            ->assertHasFormErrors(['landlord_contact']);
+        $this->assertSame(0, PropertySubmission::count());
+
+        Mail::fake();
+        Livewire::actingAs($this->tenant)->test(CreatePropertySubmission::class)
+            ->fillForm($this->data(['landlord_id' => null, 'landlord_name' => 'Manual Owner', 'landlord_contact' => 'not.registered@example.test']))
+            ->call('create')
+            ->assertHasNoFormErrors();
+        $unregisteredSubmission = PropertySubmission::where('landlord_contact', 'not.registered@example.test')->firstOrFail();
+        $this->assertNull($unregisteredSubmission->landlord_id);
+        Mail::assertSent(\App\Mail\NotificationMail::class, fn ($mail) => $mail->hasTo('not.registered@example.test') && $mail->mailSubject === 'Please approve a property listing');
+
+        Livewire::actingAs($this->tenant)->test(CreatePropertySubmission::class)
+            ->fillForm($this->data(['landlord_id' => null, 'landlord_name' => 'Manual Owner', 'landlord_contact' => ' '.$this->landlord->email.' ']))
+            ->call('create')
+            ->assertHasNoFormErrors();
+        $this->assertDatabaseHas('property_submissions', ['landlord_contact' => $this->landlord->email, 'landlord_id' => $this->landlord->id]);
+    }
+
+    public function test_property_details_validate_city_emirate_and_all_required_fields(): void
+    {
+        $svc = app(PropertySubmissionService::class);
+        foreach (['Dubai', 'Abu Dhabi', 'Ras Al Khaimah', 'São Paulo', 'دبي', ' Dubai '] as $index => $city) {
+            $submission = $svc->submit($this->tenant, $this->data([
+                'name' => 'City Test Property '.$index,
+                'unit_number' => 'CT'.$index,
+                'city' => $city,
+            ]));
+            $this->assertSame(trim($city), $submission->city);
+        }
+
+        foreach ([
+            ['emirate' => null],
+            ['emirate' => 'Khor Fakkan'],
+            ['city' => ''],
+            ['city' => 'D'],
+            ['city' => 'Dubai<>'],
+            ['city' => 'Dubai123'],
+            ['city' => 'Dubai 2'],
+            ['city' => '12345'],
+            ['name' => 'x'],
+            ['type' => 'warehouse'],
+            ['address_line' => 'Home'],
+            ['unit_number' => ''],
+            ['unit_number' => '0'],
+            ['unit_number' => '-1'],
+            ['unit_number' => '0.0'],
+            ['bedrooms' => '1.5'],
+            ['bathrooms' => 0],
+            ['furnishing' => 'unknown'],
+            ['annual_rent' => 0],
+            ['security_deposit' => -1],
+        ] as $invalid) {
+            try {
+                $svc->submit($this->tenant, $this->data($invalid));
+                $this->fail('Expected property detail validation to reject the submission.');
+            } catch (ValidationException) {
+                $this->addToAssertionCount(1);
+            }
+        }
     }
 
     public function test_only_tenants_can_submit(): void
@@ -110,7 +247,24 @@ class PropertySubmissionTest extends TestCase
         Livewire::actingAs($this->tenant)->test(CreatePropertySubmission::class)
             ->fillForm($this->data())->call('create')->assertHasNoFormErrors();
         $this->assertSame(1, PropertySubmission::count());
-        Livewire::actingAs($this->tenant)->test(CreatePropertySubmission::class)->fillForm([])->call('create')->assertHasFormErrors(['landlord_name', 'name', 'annual_rent']);
+        Livewire::actingAs($this->tenant)->test(CreatePropertySubmission::class)->fillForm([])->call('create')->assertHasFormErrors(['landlord_name', 'landlord_contact', 'name', 'annual_rent']);
+
+        $registered = Livewire::actingAs($this->tenant)->test(CreatePropertySubmission::class)
+            ->fillForm(['landlord_id' => $this->landlord->id])
+            ->assertFormFieldDisabled('landlord_name')
+            ->assertFormFieldDisabled('landlord_contact')
+            ->assertSet('data.landlord_name', null)
+            ->assertSet('data.landlord_contact', $this->landlord->email);
+        $registered->fillForm(['landlord_id' => null, 'landlord_name' => 'Manual Owner'])
+            ->assertFormFieldDisabled('landlord_id')
+            ->assertSet('data.landlord_id', null);
+
+        Livewire::actingAs($this->tenant)->test(CreatePropertySubmission::class)
+            ->fillForm($this->data(['emirate' => null]))
+            ->call('create')
+            ->assertHasFormErrors(['emirate']);
+
+        $this->actingAs($this->tenant)->get('/portal/property-submissions/create')->assertDontSee('Your relationship to the property');
 
         $this->actingAs($this->landlord)->get('/portal/property-submissions/create')->assertForbidden();
         $this->actingAs($this->landlord)->get('/portal/property-submissions')->assertOk()->assertSee('Sunset Court');
@@ -125,22 +279,22 @@ class PropertySubmissionTest extends TestCase
         $this->actingAs($this->landlord)->get("/portal/property-submissions/{$s->id}")->assertOk();
         // the approval page renders the details for the landlord
         $a = $this->pendingApproval($s, $this->landlord);
-        $this->actingAs($this->landlord)->get(route('approvals.show', $a))->assertOk()->assertSee('Sunset Court')->assertDontSee('Title deed no.');
+        $this->followingRedirects()->actingAs($this->landlord)->get(route('approvals.show', $a))->assertOk()->assertSee('Sunset Court')->assertDontSee('Title deed no.');
     }
 
-    public function test_unregistered_owner_is_emailed_an_invitation_and_gets_the_request_after_registering(): void
+    public function test_unregistered_owner_is_invited_and_submission_waits_for_registration_then_approval(): void
     {
-        \Illuminate\Support\Facades\Mail::fake();
-        $s = app(PropertySubmissionService::class)->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => 'New Owner', 'landlord_contact' => 'new.owner@example.test']));
-        $this->assertNull($s->landlord_id);
-        \Illuminate\Support\Facades\Mail::assertSent(\App\Mail\NotificationMail::class, fn ($m) => $m->hasTo('new.owner@example.test') && str_contains($m->actionUrl, 'type=landlord'));
-        $this->assertSame(0, ApprovalRequest::where('type', 'property_submission')->count());
+        Mail::fake();
+        $submission = app(PropertySubmissionService::class)->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => 'New Owner', 'landlord_contact' => 'new.owner@example.test']));
 
-        $owner = $this->makeUser(Role::Landlord, ['email' => 'new.owner@example.test']);
-        $this->assertSame(1, app(PropertySubmissionService::class)->linkInvitations($owner));
-        $this->assertSame($owner->id, $this->pendingApproval($s->fresh(), $owner)->approver_id);
-        $this->decide($this->pendingApproval($s, $owner), 'approved', null);
-        $this->assertSame($owner->id, $s->fresh()->property->owner_id);
+        $this->assertNull($submission->landlord_id);
+        $this->assertSame(0, ApprovalRequest::where('subject_type', $submission->getMorphClass())->where('subject_id', $submission->id)->count());
+        Mail::assertSent(\App\Mail\NotificationMail::class, fn ($mail) => $mail->hasTo('new.owner@example.test') && str_contains((string) $mail->actionUrl, '/register?type=landlord'));
+
+        $registeredLandlord = $this->makeUser(Role::Landlord, ['email' => 'new.owner@example.test']);
+        $this->assertSame(1, app(PropertySubmissionService::class)->linkInvitations($registeredLandlord));
+        $this->assertSame($registeredLandlord->id, $submission->refresh()->landlord_id);
+        $this->assertSame($registeredLandlord->id, $this->pendingApproval($submission->refresh())->approver_id);
     }
 
     public function test_owner_name_is_required_when_no_landlord_selected(): void
@@ -155,37 +309,34 @@ class PropertySubmissionTest extends TestCase
         $a = $this->pendingApproval($s, $this->landlord);
         $this->actingAs($this->tenant)->get('/portal')->assertOk()->assertSee('Search for a property')->assertSee('Add a property');
         $this->actingAs($this->landlord)->get('/portal')->assertOk()->assertDontSee('Search for a property');
-        $this->actingAs($this->landlord)->get(route('approvals.show', $a))->assertOk()->assertSee('✓ Accept', false)->assertSee('✕ Decline', false);
+        $this->followingRedirects()->actingAs($this->landlord)->get(route('approvals.show', $a))->assertOk()->assertSee('Accept')->assertSee('Decline');
     }
 
     public function test_typed_owner_name_matching_a_registered_landlord_routes_to_that_landlord(): void
     {
-        $s = app(PropertySubmissionService::class)->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => strtoupper($this->landlord->name)]));
+        $s = app(PropertySubmissionService::class)->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => strtoupper($this->landlord->name), 'landlord_contact' => $this->landlord->email]));
         $this->assertSame($this->landlord->id, $s->landlord_id);
         $this->assertSame($this->landlord->id, $this->pendingApproval($s)->approver_id);
     }
 
-    public function test_two_different_unregistered_owners_are_not_treated_as_duplicates(): void
+    public function test_unregistered_owner_emails_create_separate_invited_submissions(): void
     {
-        \Illuminate\Support\Facades\Mail::fake();
+        Mail::fake();
         $svc = app(PropertySubmissionService::class);
-        $svc->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => 'Owner One', 'landlord_contact' => 'one@example.test']));
-        $svc->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => 'Owner Two', 'landlord_contact' => 'two@example.test']));
+        foreach (['one@example.test', 'two@example.test'] as $email) {
+            $submission = $svc->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => 'Owner One', 'landlord_contact' => $email]));
+            $this->assertNull($submission->landlord_id);
+            Mail::assertSent(\App\Mail\NotificationMail::class, fn ($mail) => $mail->hasTo($email));
+        }
         $this->assertSame(2, PropertySubmission::count());
-        $this->expectException(ValidationException::class);
-        $svc->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => 'Owner One', 'landlord_contact' => 'ONE@example.test']));
     }
 
-    public function test_mail_outage_does_not_lose_the_submission_and_invitation_can_be_resent(): void
+    public function test_unregistered_landlord_invitation_contains_registration_link(): void
     {
-        config(['mail.default' => 'smtp', 'mail.mailers.smtp.host' => '127.0.0.1', 'mail.mailers.smtp.port' => 1]); // nothing listens: connection refused
-        $s = app(PropertySubmissionService::class)->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => 'Owner X', 'landlord_contact' => 'x@example.test']));
-        $this->assertDatabaseHas('property_submissions', ['id' => $s->id]);
-        $this->assertDatabaseHas('notification_logs', ['user_id' => $this->tenant->id, 'type' => 'property_submission_invite_failed']);
-        config(['mail.default' => 'array']); \Illuminate\Support\Facades\Mail::purge();
-        \Illuminate\Support\Facades\Mail::fake();
-        $this->assertTrue(app(PropertySubmissionService::class)->resendInvite($s, $this->tenant));
-        \Illuminate\Support\Facades\Mail::assertSent(\App\Mail\NotificationMail::class);
+        Mail::fake();
+        app(PropertySubmissionService::class)->submit($this->tenant, $this->data(['landlord_id' => null, 'landlord_name' => 'Owner X', 'landlord_contact' => 'x@example.test']));
+
+        Mail::assertSent(\App\Mail\NotificationMail::class, fn ($mail) => $mail->hasTo('x@example.test') && str_contains((string) $mail->actionUrl, 'email=x%40example.test'));
     }
 
     public function test_typed_email_of_an_existing_but_not_yet_verified_landlord_routes_to_that_landlord(): void

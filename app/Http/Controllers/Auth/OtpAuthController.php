@@ -66,7 +66,6 @@ class OtpAuthController extends Controller
         }
         $user = $this->findUser($id);
         if (! $user || $user->status !== 'active') throw ValidationException::withMessages(['code' => 'Invalid or expired code.']);
-
         // The account's real role always decides access; the picker only makes the sign-in page clear and catches mix-ups.
         $as = $request->session()->get('otp.login_as');
         if ($as && ! $this->matchesLoginRole($user, $as)) {
@@ -101,26 +100,41 @@ class OtpAuthController extends Controller
 
     public function register(Request $request): RedirectResponse
     {
-        $email = $request->filled('email') ? OtpService::normalise($request->email) : null;
-        $phone = $request->filled('phone') ? OtpService::normalise($request->phone) : null;
+        $rawEmail = $request->input('email');
+        $rawPhone = $request->input('phone');
+        $rawName = $request->input('name');
+        $email = is_string($rawEmail) ? (trim($rawEmail) !== '' ? OtpService::normalise($rawEmail) : null) : $rawEmail;
+        $phone = is_string($rawPhone) ? (trim($rawPhone) !== '' ? OtpService::normalise($rawPhone) : null) : $rawPhone;
+        $name = is_string($rawName) ? trim($rawName) : $rawName;
         $smsOn = (bool) config('prms.sms_enabled');
-        $request->merge(['email' => $email, 'phone' => $phone] + ($smsOn ? [] : ['verify_via' => 'email']));   // SMS off: e-mail is the only way to verify
+        $request->merge(['name' => $name, 'email' => $email, 'phone' => $phone] + ($smsOn ? [] : ['verify_via' => 'email']));   // SMS off: e-mail is the only way to verify
 
+        $emailFormat = '/^[^@\s]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/';
         $data = $request->validate([
             'account_type' => ['required', Rule::in([Role::Landlord->value, Role::Tenant->value])],
-            'name' => ['required', 'string', 'min:3', 'max:120', "regex:/^[\\pL\\pM .'\\-]+$/u"],
-            'email' => $smsOn ? ['nullable', 'email:rfc', 'max:190', 'required_without:phone'] : ['required', 'email:rfc', 'max:190'],
-            'phone' => $smsOn ? ['nullable', 'regex:/^\+[1-9]\d{7,14}$/', 'required_without:email'] : ['nullable', 'regex:/^\+[1-9]\d{7,14}$/', 'unique:users,phone'],
+            'name' => ['bail', 'required', 'string', 'min:3', 'max:120', "regex:/^[\pL\pM .’'\-]+$/u"],
+            'email' => array_merge($smsOn ? ['nullable'] : ['required'], ['bail', 'string', 'email:rfc', 'regex:'.$emailFormat, 'max:255', Rule::unique('users', 'email')->whereNull('deleted_at')], $smsOn ? ['required_without:phone'] : []),
+            'phone' => array_merge(['nullable', 'bail', 'string', function ($attribute, $value, $fail) use ($rawPhone) {
+                if ($rawPhone !== null && $rawPhone !== '' && (! is_string($rawPhone) || ! preg_match('/^[+0-9().\s-]+$/', $rawPhone))) {
+                    $fail('Enter a valid mobile number with country code, e.g. +971501234567.');
+                }
+            }, 'regex:/^\+[1-9]\d{7,14}$/', Rule::unique('users', 'phone')->whereNull('deleted_at')], $smsOn ? ['required_without:email'] : []),
             'verify_via' => ['required', Rule::in(['email', 'sms'])],
             'terms' => ['accepted'],
         ], [
             'account_type.required' => 'Choose whether you are a landlord or a tenant.',
             'name.regex' => 'Name may contain letters, spaces, apostrophes, dots and hyphens only.',
+            'name.min' => 'Enter your full name (at least 3 characters).',
+            'name.max' => 'Your name may not be longer than 120 characters.',
+            'email.email' => 'Enter a valid email address, including a complete domain (for example, name@example.com).',
+            'email.regex' => 'Enter a valid email address, including a complete domain (for example, name@example.com).',
+            'email.max' => 'Your email address may not be longer than 255 characters.',
+            'email.unique' => 'An account already exists with this email address. Please sign in instead.',
             'email.required_without' => 'Enter an email address or a mobile number.',
             'email.required' => 'Enter your email address — verification codes are sent by e-mail.',
             'phone.unique' => 'This mobile number is already used by another account.',
             'phone.required_without' => 'Enter a mobile number or an email address.',
-            'phone.regex' => 'Enter the mobile number with country code, e.g. +971501234567.',
+            'phone.regex' => 'Enter a valid mobile number with country code, e.g. +971501234567.',
             'terms.accepted' => 'You must accept the terms to create an account.',
         ]);
         if ($data['verify_via'] === 'email' && ! $email) throw ValidationException::withMessages(['verify_via' => 'Provide an email address to verify by email.']);
@@ -195,7 +209,13 @@ class OtpAuthController extends Controller
     // ---------- helpers ----------
     private function matchesLoginRole(User $u, string $as): bool
     {
-        return match ($as) { 'superadmin' => $u->isSuperadmin(), 'admin' => $u->isAdmin(), 'landlord' => $u->isLandlord(), 'tenant' => $u->isTenant(), default => true };
+        return match ($as) {
+            'superadmin' => $u->isSuperadmin(),
+            'admin' => $u->isAdmin(),
+            'landlord' => $u->isLandlord(),
+            'tenant' => $u->isTenant(),
+            default => true,
+        };
     }
 
     private function article(string $w): string { return in_array(strtolower($w[0]), ['a', 'e', 'i', 'o', 'u'], true) ? 'an' : 'a'; }

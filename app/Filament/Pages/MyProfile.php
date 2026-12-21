@@ -125,18 +125,18 @@ class MyProfile extends Page
         return $schema->statePath('data')->components([
             Tabs::make('profile')->persistTabInQueryString()->columnSpanFull()->tabs([
                 Tab::make('Personal')->icon('heroicon-o-user')->columns(['default' => 1, 'md' => 2])->schema([
-                    TextInput::make('name')->label('Full name')->required()->maxLength(160)->minLength(3)->helperText('Use your legal name — it must match when you sign agreements.'),
-                    DatePicker::make('date_of_birth')->label('Date of birth')->native(false)->maxDate(today()->subYears(16))->displayFormat('d M Y'),
+                    TextInput::make('name')->label('Full name')->required()->maxLength(160)->minLength(3)->rule(new \App\Rules\PersonName, fn ($state) => trim((string) $state) !== (string) auth()->user()?->name)->helperText('Use your legal name — it must match when you sign agreements.'),
+                    DatePicker::make('date_of_birth')->label('Date of birth')->native(false)->maxDate(today()->subYears(16))->minDate(today()->subYears(120))->displayFormat('d M Y'),
                     Select::make('gender')->options(['male' => 'Male', 'female' => 'Female', 'other' => 'Other', 'prefer_not_to_say' => 'Prefer not to say']),
                     TextInput::make('nationality')->maxLength(80),
                     Select::make('id_type')->label('ID type')->options(['emirates_id' => 'Emirates ID', 'passport' => 'Passport', 'visa' => 'Residence visa'])->required($isLandlord),
-                    TextInput::make('id_number')->label('ID number')->maxLength(60)->required($isLandlord),
+                    TextInput::make('id_number')->label('ID number')->maxLength(60)->required($isLandlord)->rule(new \App\Rules\EmiratesId, fn (Get $get) => $get('id_type') === 'emirates_id'),
                     DatePicker::make('id_expiry_date')->label('ID expiry date')->native(false)->displayFormat('d M Y'),
                     TextInput::make('address_line')->label('Address')->maxLength(255)->columnSpanFull(),
                     TextInput::make('city')->maxLength(80),
                     TextInput::make('country')->maxLength(80),
-                    TextInput::make('emergency_contact_name')->label('Emergency contact name')->maxLength(120),
-                    TextInput::make('emergency_contact_phone')->label('Emergency contact phone')->tel()->maxLength(32),
+                    TextInput::make('emergency_contact_name')->label('Emergency contact name')->maxLength(120)->rule(new \App\Rules\PersonName),
+                    TextInput::make('emergency_contact_phone')->label('Emergency contact phone')->tel()->maxLength(32)->rule(new \App\Rules\InternationalPhone)->dehydrateStateUsing(fn ($state) => filled($state) ? \App\Services\OtpService::normalise($state) : null),
                 ]),
                 Tab::make('Landlord details')->icon('heroicon-o-building-office')->visible($isLandlord)->columns(['default' => 1, 'md' => 2])->schema([
                     Html::make(function () {
@@ -162,7 +162,7 @@ class MyProfile extends Page
                 Tab::make('Tenant details')->icon('heroicon-o-briefcase')->visible($isTenant)->columns(['default' => 1, 'md' => 2])->schema([
                     TextInput::make('tenant.occupation')->label('Occupation')->maxLength(120),
                     TextInput::make('tenant.employer')->label('Employer')->maxLength(160),
-                    TextInput::make('tenant.monthly_income')->label('Monthly income')->numeric()->minValue(0)->step(0.01)->prefix($cur),
+                    TextInput::make('tenant.monthly_income')->label('Monthly income')->numeric()->minValue(0)->step(0.01)->maxValue(9999999999.99)->rule('decimal:0,2')->prefix($cur),
                     TextInput::make('tenant.household_size')->label('Household size')->numeric()->integer()->minValue(1)->maxValue(30)->required(),
                     TextInput::make('tenant.current_address')->label('Current address')->maxLength(255)->columnSpanFull(),
                     Toggle::make('tenant.has_pets')->label('I have pets'),

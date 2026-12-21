@@ -1,7 +1,7 @@
 # Database design
 
 MySQL 8, InnoDB, utf8mb4. All money is `DECIMAL(12,2)` (AED by default, configurable); all calculations are done in integer cents in PHP.
-All timestamps are `TIMESTAMP`/`DATE`. Soft deletes are used on records that carry history (users, properties, buildings, units, rentals, agreements, applications, requests, occupants).
+All timestamps are `TIMESTAMP`/`DATE`. Soft deletes are used on records that carry history (users, properties, legacy building records, units, rentals, agreements, applications, requests, occupants).
 Migrations: `database/migrations/` (`0001_01_01_000000_create_users_table` for users/sessions, `2026_12_16_062342_create_permission_tables` for roles & permissions, `2026_12_16_100001_create_core_tables` for everything else).
 
 ## Entity overview
@@ -12,8 +12,7 @@ users ─┬─ user_profiles (1:1)            roles / permissions (spatie, 4 ro
        ├─ tenant_details (1:1)
        └─ properties (owner_id = landlord)
               ├─ property_ownerships (title deed, share %)
-              ├─ buildings
-              └─ units (property_id, building_id?)            attachments (polymorphic: images/documents/agreements…)
+              └─ units (property_id)                            attachments (polymorphic: images/documents/agreements…)
                     ├─ rental_applications (tenant_id, landlord_id)  ──▶ rentals (application_id)
                     └─ rentals (type: Midterm | New Rental | Renewal)
                           ├─ previous_rental_id ─▶ rentals            (renewal chain)
@@ -38,8 +37,7 @@ approval_requests (polymorphic subject) · notification_logs · audit_logs (poly
 | `tenant_details` | occupation, employer, monthly income, household size, current address, pets, history notes |
 | `properties` | `owner_id`→users (landlord), name, `type`, description, address/area/city/emirate/country/postal, lat/long, year built, amenities (json), **`status`** (draft/pending_verification/verified/rejected/info_requested/suspended), verification notes/by/at. Index `(city,status)` |
 | `property_ownerships` | property, owner, ownership type, share %, (`title_deed_number` column kept but no longer collected — stored empty), acquired on, signatory. Unique `(property_id, owner_id)` |
-| `buildings` | property, name (unique per property), code, floors, total units, parking, elevator |
-| `units` | property, building (nullable), unit number, floor, bedrooms, bathrooms, area, furnishing, **annual_rent**, security_deposit, available_from, **status** (available/reserved/occupied/unavailable). Unique `(property_id, building_id, unit_number)` |
+| `units` | property (the building-level record), unit number, floor, bedrooms, bathrooms, area, furnishing, **annual_rent**, security_deposit, available_from, **status** (available/reserved/occupied/unavailable). Unique `(property_id, unit_number)`. Legacy building IDs are retained only for migration recovery. |
 | `attachments` | polymorphic `attachable` + `collection`, private-disk `path`, original name, mime, size, uploader |
 | `rental_applications` | **New Rental** applications: unit, tenant, landlord, desired start, duration, instalment count, occupants, employment/income, message, `status`, **`reservation_expires_at`**, info request/response, decision data, `rental_id` once accepted |
 | `rentals` | one row per tenancy record. **`type`** ∈ `Midterm`, `New Rental`, `Renewal` (exact strings). unit/property/landlord/tenant, `previous_rental_id` (renewal link), `application_id`, `status`, `original_start_date`, `start_date`, `end_date`, `duration_months`, `annual_rent`, `security_deposit`, `instalment_count`, `agreement_document_missing`, `deposit_received_at`, `move_in_confirmed_at`, `activated_at`, termination fields. Index `(unit_id,start_date,end_date)` for overlap checks |
@@ -65,7 +63,7 @@ approval_requests (polymorphic subject) · notification_logs · audit_logs (poly
 * **Amendments**: a Mid-term Request creates `agreement_amendments` + a *new* agreement version (`kind=amendment`, `parent_agreement_id` = the signed version). After both parties sign, the parent becomes `superseded` (still stored, signed, hash intact).
 * **Overlap protection**: `Rental::scopeOverlapping()` compares `[start_date, COALESCE(LEAST(end_date, termination_effective_date), end_date)]` for the same unit across all non-cancelled rentals; it is evaluated inside a transaction holding a row lock on the unit.
 * **Reservation**: `units.status=reserved` + `rental_applications.reservation_expires_at`; released by `prms:expire-reservations`.
-* **Uniqueness**: user email/phone, unit number per property/building, payment reference/receipt number/idempotency key, approval token hash, agreement reference.
+* **Uniqueness**: user email/phone, unit number per property, payment reference/receipt number/idempotency key, approval token hash, agreement reference.
 * **Foreign keys** use `restrict` for financial/legal history (rentals, agreements, instalments) and `cascade`/`null on delete` for dependent profile/detail/log data.
 
 ## Diagrams
@@ -81,9 +79,7 @@ erDiagram
     users ||--o| tenant_details : "tenant profile"
     users ||--o{ properties : "owns (landlord)"
     properties ||--o{ property_ownerships : "title deed"
-    properties ||--o{ buildings : contains
     properties ||--o{ units : contains
-    buildings |o--o{ units : "optional"
     units ||--o{ rental_applications : "applied for"
     users ||--o{ rental_applications : "tenant applies"
     units ||--o{ rentals : "let as"
@@ -107,9 +103,7 @@ erDiagram
 ```mermaid
 flowchart LR
     L[Landlord user] -->|owner_id| P[Property]
-    P --> B[Building optional]
-    P --> U[Unit]
-    B --> U
+    P[Property / building] --> U[Unit]
     U --> R[Rental]
     R --> I[Instalments]
     I --> PM[Payments]
@@ -147,7 +141,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A[Admin: Register Midterm rental] --> B[Pick or add Property / Building / Unit / Tenant]
+    A[Admin: Register Midterm rental] --> B[Pick or add Property / Unit / Tenant]
     B --> C[Start date, end date whole months, rent, deposit]
     C --> D{Payment plan}
     D -- Fixed --> E[Choose 1 to 12 instalments]

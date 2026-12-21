@@ -108,6 +108,23 @@ class PaymentTest extends TestCase
         $this->assertSame(0, Payment::count());
     }
 
+    public function test_staff_without_payments_permission_cannot_start_a_payment(): void
+    {
+        $admin = $this->makeUser(Role::Admin);
+        $admin->revokePermissionTo('payments.manage');
+        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+        try { $this->pay(null, 'success', $admin->fresh()); $this->fail('staff without payments.manage paid'); } catch (AuthorizationException) { $this->addToAssertionCount(1); }
+        $this->assertSame(0, Payment::count());
+    }
+
+    public function test_status_change_uses_the_current_row_not_a_stale_model(): void
+    {
+        $stale = Instalment::find($this->first->id);   // loaded before the payment below
+        $this->pay();                                   // pays the instalment in full
+        $this->expectException(ValidationException::class);
+        app(PaymentService::class)->setInstalmentStatus($stale, $this->makeUser(Role::Admin), InstalmentStatus::Waived, 'Goodwill gesture approved');
+    }
+
     public function test_unknown_outcome_or_method_is_rejected(): void
     {
         $this->expectException(ValidationException::class);

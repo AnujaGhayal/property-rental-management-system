@@ -192,7 +192,7 @@ class MidtermRegistrationTest extends TestCase
         $this->assertTrue(Gate::forUser($this->makeUser(Role::Superadmin))->allows('create', Rental::class));
         $this->assertTrue(Gate::forUser($this->makeUser(Role::Admin))->allows('create', Rental::class));
         $admin = $this->makeUser(Role::Admin);
-        \Spatie\Permission\Models\Role::findByName('admin')->revokePermissionTo('rentals.midterm');
+        $admin->revokePermissionTo('rentals.midterm');
         app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
         $this->assertFalse(Gate::forUser($admin->refresh())->allows('create', Rental::class), 'Admin without the permission is denied');
         $this->assertFalse(Gate::forUser($this->makeUser(Role::Landlord))->allows('create', Rental::class));

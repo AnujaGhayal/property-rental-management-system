@@ -51,7 +51,7 @@ class PortalWorkflowsTest extends TestCase
     private function applicationForm(Unit $unit, array $over = []): array
     {
         return $over + ['unit_id' => $unit->id, 'desired_start_date' => today()->addWeeks(3)->toDateString(), 'duration_months' => 12, 'instalment_count' => 4, 'occupants_count' => 2,
-            'has_pets' => false, 'monthly_income' => 25000, 'message' => 'Looking forward.', 'confirm' => true];
+            'has_pets' => false, 'employer' => 'Acme LLC', 'monthly_income' => 25000, 'message' => 'Looking forward.', 'confirm' => true];
     }
 
     // ---------- New Rental applications ----------
@@ -73,8 +73,8 @@ class PortalWorkflowsTest extends TestCase
         $this->actingAs($this->tenant);
         Livewire::test(CreateRentalApplication::class)->fillForm(['unit_id' => null, 'confirm' => false])->call('create')
             ->assertHasFormErrors(['unit_id' => 'required', 'confirm']);
-        // income is optional for everyone
-        Livewire::test(CreateRentalApplication::class)->fillForm(['monthly_income' => null])->call('create')->assertHasNoFormErrors(['monthly_income', 'employer']);
+        // employer and income are optional for everyone
+        Livewire::test(CreateRentalApplication::class)->fillForm(['employer' => null, 'monthly_income' => null])->call('create')->assertHasNoFormErrors(['monthly_income', 'employer']);
         Livewire::test(CreateRentalApplication::class)->fillForm(['monthly_income' => null])->call('create')->assertHasNoFormErrors(['monthly_income']);
         Livewire::test(CreateRentalApplication::class)->fillForm($this->applicationForm($this->unit, ['desired_start_date' => today()->subDay()->toDateString()]))->call('create')->assertHasFormErrors(['desired_start_date']);
         $this->assertSame(0, RentalApplication::count());
@@ -97,7 +97,7 @@ class PortalWorkflowsTest extends TestCase
         $this->get('/portal/rental-applications/'.$theirs->id)->assertNotFound();
         $this->actingAs($this->landlord);
         Livewire::test(ListRentalApplications::class)->assertCanSeeTableRecords([$mine])->assertCanNotSeeTableRecords([$theirs]);
-        $this->get('/portal/rental-applications/'.$mine->id)->assertOk()->assertSee($this->tenant->name);
+        $this->get('/portal/rental-applications/'.$mine->id)->assertOk()->assertSee($this->tenant->name)->assertDontSee('Occupants');
         $this->get('/portal/rental-applications/'.$theirs->id)->assertNotFound();
         $this->actingAs($this->admin);
         Livewire::test(ListRentalApplications::class)->assertCanSeeTableRecords([$mine, $theirs]);

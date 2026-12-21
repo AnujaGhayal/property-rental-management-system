@@ -30,11 +30,11 @@ class RentalService
      * Midterm: register a rental that began before it was entered here.
      * $data keys: unit_id, tenant_id, original_start_date, end_date, annual_rent, security_deposit, schedule[] (explicit rows with
      * due_date, amount, paid_amount, paid_at) | instalment_count, agreement_documents[], notes.
-     * Landlord, property and building come from the unit; duration, balances and dates are calculated.
+     * Landlord and property come from the unit; duration, balances and dates are calculated.
      */
     public function registerMidterm(User $registeredBy, array $data): Rental
     {
-        $unit = Unit::with(['property.owner', 'building'])->find($data['unit_id'] ?? 0);
+        $unit = Unit::with(['property.owner'])->find($data['unit_id'] ?? 0);
         $tenant = User::find($data['tenant_id'] ?? 0);
         $errors = [];
         if (! $unit) $errors['unit_id'] = 'Select a valid unit.';
@@ -82,7 +82,7 @@ class RentalService
                 'type' => RentalType::Midterm, 'unit_id' => $unit->id, 'property_id' => $unit->property_id, 'landlord_id' => $unit->property->owner_id,
                 'tenant_id' => $tenant->id, 'status' => RentalStatus::PendingStart, 'original_start_date' => $start, 'start_date' => $start, 'end_date' => $end,
                 'duration_months' => $months, 'annual_rent' => $rent, 'security_deposit' => $deposit, 'instalment_count' => count($schedule),
-                'deposit_received_at' => $start, 'move_in_confirmed_at' => $start, 'notes' => $data['notes'] ?? null,
+                'deposit_received_at' => $start, 'notes' => $data['notes'] ?? null,
                 'agreement_document_missing' => empty($data['agreement_documents']), 'registered_by' => $registeredBy->id,
             ]);
             $this->instalments->createSchedule($rental, $schedule);

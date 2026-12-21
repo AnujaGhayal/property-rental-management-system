@@ -43,15 +43,14 @@ class UnitBulkService
         return $out;
     }
 
-    public function create(Property $property, ?int $buildingId, array $d, $actor): int
+    public function create(Property $property, array $d, $actor): int
     {
         $numbers = $this->numbers($d);
         if (! filled($d['annual_rent'] ?? null) || (float) $d['annual_rent'] <= 0) throw ValidationException::withMessages(['annual_rent' => 'Enter the annual rent.']);
         if ((float) ($d['security_deposit'] ?? 0) > (float) $d['annual_rent']) throw ValidationException::withMessages(['security_deposit' => 'The deposit cannot exceed the annual rent.']);
 
-        return DB::transaction(function () use ($property, $buildingId, $d, $numbers, $actor) {
+        return DB::transaction(function () use ($property, $d, $numbers, $actor) {
             $taken = Unit::withTrashed()->where('property_id', $property->id)
-                ->when($buildingId, fn ($q) => $q->where('building_id', $buildingId), fn ($q) => $q->whereNull('building_id'))
                 ->whereIn('unit_number', $numbers)->pluck('unit_number')->all();
             if ($taken) {
                 throw ValidationException::withMessages(['units' => count($taken).' of these numbers already exist ('.implode(', ', array_slice($taken, 0, 8)).(count($taken) > 8 ? ', …' : '').'). Nothing was created — change the prefix or first position.']);
@@ -60,7 +59,7 @@ class UnitBulkService
             $perFloor = (int) $d['units_per_floor'];
             foreach ($numbers as $i => $number) {
                 Unit::create([
-                    'property_id' => $property->id, 'building_id' => $buildingId, 'unit_number' => $number,
+                    'property_id' => $property->id, 'unit_number' => $number,
                     'floor' => $from + intdiv($i, $perFloor),
                     'bedrooms' => (int) ($d['bedrooms'] ?? 1), 'bathrooms' => (int) ($d['bathrooms'] ?? 1),
                     'area_sqm' => filled($d['area_sqm'] ?? null) ? $d['area_sqm'] : null, 'furnishing' => $d['furnishing'] ?? 'unfurnished',
@@ -69,7 +68,7 @@ class UnitBulkService
                     'available_from' => $d['available_from'] ?? null, 'status' => UnitStatus::Available,
                 ]);
             }
-            Audit::log('units.bulk_created', $property, null, ['count' => count($numbers), 'building_id' => $buildingId, 'first' => $numbers[0], 'last' => end($numbers)], null, $actor);
+            Audit::log('units.bulk_created', $property, null, ['count' => count($numbers), 'first' => $numbers[0], 'last' => end($numbers)], null, $actor);
 
             return count($numbers);
         });

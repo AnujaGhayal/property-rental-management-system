@@ -28,7 +28,7 @@ class PaymentService
     public function payNow(Instalment $instalment, User $payer, string $outcome = 'success', string $method = 'dummy_card', ?string $idempotencyKey = null): Payment
     {
         $rental = $instalment->rental;
-        if ($payer->id !== $rental->tenant_id && ! $payer->isStaff()) throw new AuthorizationException('You can only pay your own instalments.');
+        if ($payer->id !== $rental->tenant_id && ! ($payer->isStaff() && ($payer->isSuperadmin() || $payer->can('payments.manage')))) throw new AuthorizationException('You can only pay your own instalments.');
         if (! in_array($method, ['dummy_card', 'dummy_bank'], true)) throw ValidationException::withMessages(['method' => 'Unknown payment method.']);
         if ($outcome !== 'success' && ! isset(self::FAILURES[$outcome])) throw ValidationException::withMessages(['outcome' => 'Unknown simulation outcome.']);
 
@@ -86,11 +86,16 @@ class PaymentService
         if (! ($admin->isSuperadmin() || ($admin->isAdmin() && $admin->can('payments.manage')))) throw new AuthorizationException;
         if (mb_strlen(trim($reason)) < 5) throw ValidationException::withMessages(['reason' => 'A reason is required.']);
         if (! in_array($status, [InstalmentStatus::Waived, InstalmentStatus::Cancelled, InstalmentStatus::Scheduled], true)) throw ValidationException::withMessages(['status' => 'Unsupported status.']);
-        if ($instalment->status === InstalmentStatus::Paid) throw ValidationException::withMessages(['status' => 'A paid instalment cannot be changed.']);
-        $old = $instalment->status->value;
-        $instalment->update(['status' => $status]);
-        Audit::log('instalment.status_changed', $instalment, ['status' => $old], ['status' => $status->value], $reason, $admin);
-        return $instalment;
+
+        return DB::transaction(function () use ($instalment, $admin, $status, $reason) {
+            // Re-read under a row lock so a concurrent payment cannot slip in between the check and the update.
+            $inst = Instalment::whereKey($instalment->id)->lockForUpdate()->firstOrFail();
+            if ($inst->status === InstalmentStatus::Paid) throw ValidationException::withMessages(['status' => 'A paid instalment cannot be changed.']);
+            $old = $inst->status->value;
+            $inst->update(['status' => $status]);
+            Audit::log('instalment.status_changed', $inst, ['status' => $old], ['status' => $status->value], $reason, $admin);
+            return $inst;
+        });
     }
 
     private function settle(Instalment $inst, Payment $payment, string $amount, $at): void
@@ -107,7 +112,7 @@ class PaymentService
         $today = \Carbon\Carbon::parse($today ?? today())->startOfDay();
         $days = $this->settings->intList('payment_reminder_days');
         $sent = 0;
-        Instalment::with('rental.tenant', 'rental.unit')->whereIn('status', [InstalmentStatus::Scheduled->value, InstalmentStatus::PartiallyPaid->value])->get()->each(function ($i) use ($today, $days, &$sent) {
+        Instalment::with('rental.tenant', 'rental.unit')->whereIn('status', [InstalmentStatus::Scheduled->value, InstalmentStatus::PartiallyPaid->value])->lazyById(500)->each(function ($i) use ($today, $days, &$sent) {
             $delta = (int) $today->diffInDays($i->due_date, false);
             $key = null; $subject = null;
             if (in_array($delta, $days, true)) { $key = $delta; $subject = "Payment due in {$delta} day(s)"; }

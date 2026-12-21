@@ -35,12 +35,18 @@ class Ui
     /** @param array<int, array<string,mixed>> $rows instalment preview rows from InstalmentCalculator */
     public static function schedule(array $rows): HtmlString
     {
-        $html = '<table class="w-full text-sm"><thead><tr class="text-start text-gray-500"><th class="py-1 text-start">#</th><th class="text-start">Due date</th><th class="text-end">Amount</th></tr></thead><tbody>';
+        $html = '<div class="space-y-3">';
         foreach ($rows as $r) {
-            $html .= '<tr class="border-t border-gray-200 dark:border-gray-700"><td class="py-1">'.e($r['sequence']).'</td><td>'.e(\Carbon\Carbon::parse($r['due_date'])->format('d M Y')).'</td><td class="text-end">'.e(Money::format($r['amount'])).'</td></tr>';
+            $html .= '<article class="rounded-xl border border-gray-200 p-4 dark:border-gray-700">'
+                .'<h3 class="mb-3 font-semibold">Instalment '.e($r['sequence']).'</h3>'
+                .'<dl class="grid grid-cols-1 gap-3 text-sm">'
+                .'<div><dt class="text-gray-500 dark:text-gray-400">Due date</dt><dd class="mt-1 font-medium">'.e(\Carbon\Carbon::parse($r['due_date'])->format('d M Y')).'</dd></div>'
+                .'<div><dt class="text-gray-500 dark:text-gray-400">Amount</dt><dd class="mt-1 font-medium">'.e(Money::format($r['amount'])).'</dd></div>'
+                .'</dl></article>';
         }
         $total = collect($rows)->sum(fn ($r) => Money::toCents($r['amount']));
-        return new HtmlString($html.'<tr class="border-t font-semibold"><td colspan="2" class="py-1">Total</td><td class="text-end">'.e(Money::format(Money::fromCents($total))).'</td></tr></tbody></table>');
+        return new HtmlString($html.'<div class="flex items-center justify-between rounded-xl bg-gray-50 px-4 py-3 font-semibold dark:bg-white/5">'
+            .'<span>Total</span><span>'.e(Money::format(Money::fromCents($total))).'</span></div></div>');
     }
 
     public static function attachments(Model $model, ?string $collection = null): HtmlString

@@ -8,7 +8,7 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        $this->call([RolesAndPermissionsSeeder::class, AgreementTemplateSeeder::class]);
+        $this->call([RolesAndPermissionsSeeder::class, AgreementTemplateSeeder::class, StaffAccountsSeeder::class]);
         if (app()->environment('local', 'testing')) $this->call(DemoDataSeeder::class);
     }
 }

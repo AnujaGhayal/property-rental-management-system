@@ -13,6 +13,10 @@ class ViewProperty extends ViewRecord
 
     protected function getHeaderActions(): array
     {
-        return [EditAction::make(), PropertyResource::submitAction(), ...DecisionActions::property()];
+        return [
+            EditAction::make()->visible(fn () => $this->getRecord()->status !== \App\Enums\PropertyStatus::Verified),
+            PropertyResource::submitAction(),
+            ...DecisionActions::property(),
+        ];
     }
 }

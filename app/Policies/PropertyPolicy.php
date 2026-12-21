@@ -14,7 +14,15 @@ class PropertyPolicy
     public function viewAny(User $u): bool { return $u->isLandlord() || $this->staff($u, 'properties.manage'); }
     public function view(User $u, Property $p): bool { return $this->staff($u, 'properties.manage') || ($u->isLandlord() && $p->owner_id === $u->id); }
     public function create(User $u): bool { return $u->isLandlord() || $this->staff($u, 'properties.manage'); }
-    public function update(User $u, Property $p): bool { return $this->view($u, $p); }
+    /** Staff may edit any property, verified included (it stays verified); landlords only before verification. */
+    public function update(User $u, Property $p): bool
+    {
+        if ($this->staff($u, 'properties.manage')) {
+            return true;
+        }
+
+        return $p->status !== PropertyStatus::Verified && $u->isLandlord() && $p->owner_id === $u->id;
+    }
     public function delete(User $u, Property $p): bool
     {
         if ($p->rentals()->exists()) return false;

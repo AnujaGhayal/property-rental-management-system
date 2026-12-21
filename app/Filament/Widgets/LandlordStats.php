@@ -7,7 +7,6 @@ use App\Enums\RentalStatus;
 use App\Enums\UnitStatus;
 use App\Filament\Support\Viewer;
 use App\Models\Agreement;
-use App\Models\Building;
 use App\Models\MidTermRequest;
 use App\Models\Payment;
 use App\Models\Property;
@@ -38,7 +37,6 @@ class LandlordStats extends StatsOverviewWidget
 
         return [
             Stat::make('My properties', Property::where('owner_id', $me)->count()),
-            Stat::make('Buildings', Building::whereHas('property', fn ($p) => $p->where('owner_id', $me))->count()),
             Stat::make('Units', $total),
             Stat::make('Occupancy', ($total ? round($occupied / $total * 100) : 0).'%')->description("$occupied of $total units occupied")->color('success'),
             Stat::make('New Rental applications', RentalApplication::where('landlord_id', $me)->where('status', 'submitted')->count())->description('awaiting your decision')->color('warning'),

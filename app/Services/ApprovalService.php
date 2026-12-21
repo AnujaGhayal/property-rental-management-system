@@ -41,11 +41,13 @@ class ApprovalService
         return $approval;
     }
 
-    /** Request the same decision from every Admin (fallback: Superadmins). First decision wins; the rest are cancelled. */
-    public function requestFromAdmins(ApprovalType $type, Model $subject, ?User $requestedBy = null, ?string $message = null): array
+    /** Request the same decision from Admins with the matching permission (fallback: Superadmins). First decision wins; the rest are cancelled. */
+    public function requestFromAdmins(ApprovalType $type, Model $subject, ?User $requestedBy = null, ?string $message = null, ?int $excludeApproverId = null): array
     {
-        $admins = User::role(Role::Admin->value)->where('status', 'active')->get();
-        if ($admins->isEmpty()) $admins = User::role(Role::Superadmin->value)->where('status', 'active')->get();
+        $permission = $type->reviewPermission();
+        $admins = User::role(Role::Admin->value)->where('status', 'active')->when($excludeApproverId, fn ($q) => $q->where('id', '!=', $excludeApproverId))->get()
+            ->filter(fn (User $admin) => $permission === null || $admin->can($permission));
+        if ($admins->isEmpty()) $admins = User::role(Role::Superadmin->value)->where('status', 'active')->when($excludeApproverId, fn ($q) => $q->where('id', '!=', $excludeApproverId))->get();
         return $admins->map(fn ($a) => $this->request($type, $subject, $a, $requestedBy, $message))->all();
     }
 
@@ -120,7 +122,12 @@ class ApprovalService
         $intervening = $actor->id !== $approval->approver_id;
         if ($intervening) {
             if ($approval->type === ApprovalType::AgreementSigning) throw new AuthorizationException('Agreements can only be signed by the parties themselves.');
-            if (! ($actor->isSuperadmin() || ($actor->isAdmin() && $actor->can('approvals.intervene')))) {
+            $adminPropertyReview = $approval->type === ApprovalType::PropertySubmission
+                && $approval->subject instanceof \App\Models\PropertySubmission
+                && $approval->subject->attachments()->where('collection', 'title_deed')->exists()
+                && $approval->approver?->isStaff()
+                && ($actor->isSuperadmin() || ($actor->isAdmin() && $actor->can('properties.verify')));
+            if (! $adminPropertyReview && ! ($actor->isSuperadmin() || ($actor->isAdmin() && $actor->can('approvals.intervene')))) {
                 throw new AuthorizationException('You cannot approve on behalf of another user.');
             }
             if (! $interventionReason || mb_strlen(trim($interventionReason)) < 5) {
@@ -138,6 +145,10 @@ class ApprovalService
 
         return DB::transaction(function () use ($approval, $actor, $decision, $comment, $extra, $interventionReason, $intervening) {
             $approval = ApprovalRequest::whereKey($approval->id)->lockForUpdate()->firstOrFail();
+            $adminPropertyStage = $approval->type === ApprovalType::PropertySubmission
+                && $approval->subject instanceof \App\Models\PropertySubmission
+                && $approval->subject->attachments()->where('collection', 'title_deed')->exists()
+                && $approval->approver?->isStaff();
             if ($approval->status === ApprovalStatus::Pending && $approval->expires_at->isPast()) {
                 $approval->update(['status' => ApprovalStatus::Expired]);
                 throw ValidationException::withMessages(['approval' => 'This approval request has expired. Ask the requester to resend it.']);
@@ -154,10 +165,11 @@ class ApprovalService
 
             // Admin-group requests (one per admin): the first decision wins and the siblings are closed.
             // Never applied to agreement signing, where each party has their own separate request.
-            if (in_array($approval->type, self::GROUP_TYPES, true)) {
-                ApprovalRequest::where('subject_type', $approval->subject_type)->where('subject_id', $approval->subject_id)
-                    ->where('type', $approval->type->value)->where('status', ApprovalStatus::Pending->value)->where('id', '!=', $approval->id)
-                    ->update(['status' => ApprovalStatus::Cancelled->value, 'comment' => 'Handled by '.$actor->name]);
+            if (in_array($approval->type, self::GROUP_TYPES, true) || $adminPropertyStage) {
+                $siblings = ApprovalRequest::where('subject_type', $approval->subject_type)->where('subject_id', $approval->subject_id)
+                    ->where('type', $approval->type->value)->where('status', ApprovalStatus::Pending->value)->where('id', '!=', $approval->id);
+                if ($adminPropertyStage) $siblings->whereHas('approver', fn ($q) => $q->whereHas('roles', fn ($roles) => $roles->whereIn('name', [Role::Admin->value, Role::Superadmin->value])));
+                $siblings->update(['status' => ApprovalStatus::Cancelled->value, 'comment' => 'Handled by '.$actor->name]);
             }
 
             Audit::log('approval.'.$decision, $approval, null, ['comment' => $comment, 'intervened' => $intervening], $interventionReason, $actor);

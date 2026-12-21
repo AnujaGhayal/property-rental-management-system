@@ -78,7 +78,7 @@ class MidTermRequestResource extends Resource
     /** Own ACTIVE, non-expired rentals. */
     public static function eligibleRentals(?int $tenantId = null)
     {
-        return Rental::with(['unit.property', 'unit.building'])->where('tenant_id', $tenantId ?? auth()->id())->where('status', RentalStatus::Active->value)
+        return Rental::with(['unit.property'])->where('tenant_id', $tenantId ?? auth()->id())->where('status', RentalStatus::Active->value)
             ->whereDate('end_date', '>=', today())->get();
     }
 
@@ -86,7 +86,7 @@ class MidTermRequestResource extends Resource
     public static function matchRental(?int $tenantId, ?string $text): ?Rental
     {
         if (! $tenantId) return null;
-        $all = Rental::with(['unit.property', 'unit.building'])->where('tenant_id', $tenantId)->orderByDesc('end_date')->get();
+        $all = Rental::with(['unit.property'])->where('tenant_id', $tenantId)->orderByDesc('end_date')->get();
         $current = $all->first(fn (Rental $r) => $r->status === RentalStatus::Active && ! today()->lt($r->start_date) && ! today()->gt($r->end_date))
             ?? $all->first(fn (Rental $r) => $r->status === RentalStatus::Active) ?? $all->first();
         $text = mb_strtolower(trim((string) $text));
@@ -105,22 +105,25 @@ class MidTermRequestResource extends Resource
         $cur = app(SettingsService::class)->currency();
 
         return $schema->components([
-            Section::make('Request')->columns(['default' => 1, 'md' => 2])->schema([
+            Section::make('Rental')->description('Choose the active rental whose remaining payment schedule you want to change.')
+                ->columnSpanFull()->columns(['default' => 1, 'md' => 2])->schema([
                 \App\Filament\Support\OnBehalf::tenantSelect()->columnSpanFull(),
-                \Filament\Forms\Components\TextInput::make('rental_name')->label('Rental')->required()->maxLength(160)->live(onBlur: true)
-                    ->placeholder('Type your rental / property name')->helperText('Type the property or unit name. If it does not match exactly, your current rental is used.')
+                \Filament\Forms\Components\TextInput::make('rental_name')->label('Property or unit')->required()->maxLength(160)->live(onBlur: true)
+                    ->placeholder('Enter your property or unit name')->helperText('We’ll match this to your active rental. If there is no exact match, your current rental will be selected.')
                     ->validationMessages(['required' => 'Type the rental this request is about.']),
                 \Filament\Forms\Components\Hidden::make('type')->default('change_payment_plan')->dehydrated(),   // the only request tenants raise now: about the payments
-                DatePicker::make('effective_date')->label('Start date of rental')->native(false)->required()->live(),
-                DatePicker::make('payload.end_date')->label('End date of rental')->native(false)->visible($isType('change_payment_plan'))->required($isType('change_payment_plan'))->afterOrEqual('effective_date'),
+                DatePicker::make('effective_date')->label('Change effective from')->native(false)->required()->live()->minDate(today())
+                    ->helperText('Choose when the new payment schedule should begin.'),
+                DatePicker::make('payload.end_date')->label('Pay the balance by')->native(false)->visible($isType('change_payment_plan'))->required($isType('change_payment_plan'))->afterOrEqual('effective_date')
+                    ->helperText('Must be on or before your current agreement end date.'),
             ]),
             Section::make('Add an occupant')->visible($isType('add_occupant'))->columns(['default' => 1, 'md' => 2])->schema([
-                TextInput::make('payload.full_name')->label('Full name')->maxLength(160)->required($isType('add_occupant')),
+                TextInput::make('payload.full_name')->label('Full name')->maxLength(160)->rule(new \App\Rules\PersonName)->required($isType('add_occupant')),
                 Select::make('payload.relationship')->label('Relationship to you')->options(self::RELATIONSHIPS)->required($isType('add_occupant')),
                 DatePicker::make('payload.date_of_birth')->label('Date of birth')->native(false)->maxDate(today()),
                 TextInput::make('payload.nationality')->label('Nationality')->maxLength(80),
                 TextInput::make('payload.id_number')->label('ID / passport number')->maxLength(60),
-                TextInput::make('payload.phone')->label('Phone')->tel()->maxLength(32),
+                TextInput::make('payload.phone')->label('Phone')->tel()->maxLength(32)->rule(new \App\Rules\InternationalPhone),
                 TextInput::make('payload.email')->label('E-mail')->email()->maxLength(190),
             ]),
             Section::make('Remove an occupant')->visible($isType('remove_occupant'))->schema([
@@ -130,10 +133,11 @@ class MidTermRequestResource extends Resource
             ]),
             Section::make('Change the rent')->visible($isType('change_rent'))->columns(['default' => 1, 'md' => 2])->schema([
                 Html::make(fn (Get $get) => ($r = static::rentalOf($get)) ? Ui::kv(['Current annual rent' => Money::format($r->annual_rent)]) : Ui::note('Select a rental first.')),
-                TextInput::make('payload.new_annual_rent')->label('Proposed annual rent')->numeric()->minValue(1)->step(0.01)->prefix($cur)->required($isType('change_rent'))
+                TextInput::make('payload.new_annual_rent')->label('Proposed annual rent')->numeric()->minValue(1)->step(0.01)->maxValue(9999999999.99)->rule('decimal:0,2')->prefix($cur)->required($isType('change_rent'))
                     ->helperText('Must differ from the current rent. The landlord decides; an accepted change is recorded in an amendment agreement.'),
             ]),
-            Section::make('Payment')->visible($isType('change_payment_plan'))->columns(['default' => 1, 'md' => 2])->schema([
+            Section::make('Payment plan')->description('Review your remaining balance and choose how you would like to pay it.')
+                ->visible($isType('change_payment_plan'))->columnSpanFull()->columns(['default' => 1, 'md' => 2])->schema([
                 \Filament\Forms\Components\Placeholder::make('paid_so_far')->label('Amount paid so far')
                     ->content(fn (Get $get) => ($r = static::rentalOf($get)) ? \App\Support\Money::format($r->instalments()->sum('paid_amount'), $r->currency ?? null) : 'Select a rental first'),
                 \Filament\Forms\Components\Placeholder::make('remaining_balance')->label('Remaining amount')
@@ -149,10 +153,11 @@ class MidTermRequestResource extends Resource
                         })->implode('');
                         return new \Illuminate\Support\HtmlString($rows ?: 'No instalments yet.');
                     }),
-                \Filament\Forms\Components\Radio::make('payment_plan')->label('How did you pay the rental amount?')->required($isType('change_payment_plan'))->inline()->live()->default('monthly')
-                    ->options(['fixed' => 'Fixed instalments', 'monthly' => 'Monthly'])->columnSpanFull(),
+                \Filament\Forms\Components\Radio::make('payment_plan')->label('Requested payment schedule')->required($isType('change_payment_plan'))->inline()->live()->default('monthly')
+                    ->options(['fixed' => 'Fixed instalments', 'monthly' => 'Monthly payments'])->columnSpanFull(),
                 Select::make('payload.new_instalment_count')->label('Number of instalments')->visible(fn (Get $get) => $get('payment_plan') === 'fixed')->required(fn (Get $get) => $get('payment_plan') === 'fixed')
-                    ->options(collect(range(1, 12))->mapWithKeys(fn ($n) => [$n => $n === 1 ? '1 (pay the balance at once)' : "$n instalments"])->all()),
+                    ->options(collect(range(1, 12))->mapWithKeys(fn ($n) => [$n => $n === 1 ? '1 (pay in full)' : "$n instalments"])->all())
+                    ->helperText('Choose how many payments you want to split the remaining balance into.'),
             ]),
             Section::make('Early termination')->visible($isType('early_termination'))->schema([
                 Html::make(Ui::note('Early termination is handled separately from normal expiry. The landlord must accept it, an amendment agreement is signed, and unpaid amounts or deposit deductions may apply. Your preferred last day is the effective date above.', 'warning')),
@@ -161,8 +166,8 @@ class MidTermRequestResource extends Resource
             Section::make('Requested change')->visible($isType('change_terms', 'other'))->schema([
                 Textarea::make('payload.terms_text')->label('Describe the change you are requesting')->rows(4)->maxLength(4000)->required($isType('change_terms', 'other')),
             ]),
-            Section::make('Details')->schema([
-                Textarea::make('details')->label('Details (optional)')->maxLength(4000)->rows(4),
+            Section::make('Message to the landlord')->columnSpanFull()->schema([
+                Textarea::make('details')->label('Message')->placeholder('Add an optional note about your request')->maxLength(4000)->rows(4),
             ]),
         ]);
     }
@@ -229,7 +234,7 @@ class MidTermRequestResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query) => $query->with(['rental.unit.property', 'rental.unit.building', 'tenant']))
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['rental.unit.property', 'tenant']))
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('id')->label('#')->sortable(),
@@ -238,10 +243,16 @@ class MidTermRequestResource extends Resource
                 TextColumn::make('rental.unit.full_label')->label('Unit')->wrap(),
                 TextColumn::make('tenant.name')->label('Tenant')->visible(fn () => ! Viewer::is('tenant')),
                 TextColumn::make('effective_date')->label('Start date')->date('d M Y')->sortable(),
-                TextColumn::make('status')->badge()->sortable(),
+                TextColumn::make('status')->badge()->sortable()
+                    ->state(fn (MidTermRequest $record) => \App\Filament\Support\StatusFilters::requestLabel($record->status))
+                    ->color(fn (MidTermRequest $record) => $record->status->getColor()),
                 TextColumn::make('created_at')->label('Submitted')->dateTime('d M Y')->sortable()->toggleable(),
             ])
-            ->filters([SelectFilter::make('status')->options(RequestStatus::options())])
+            ->filters([SelectFilter::make('status')->label('Status')
+                ->options(fn () => \App\Filament\Support\StatusFilters::requestOptions(static::getEloquentQuery()))
+                ->query(fn (Builder $query, array $data) => filled($data['value'] ?? null)
+                    ? \App\Filament\Support\StatusFilters::filterRequest($query, $data['value'])
+                    : $query)])
             ->recordActions([ViewAction::make(), ...static::actions()])
             ->emptyStateHeading('No mid-term requests');
     }

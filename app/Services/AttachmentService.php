@@ -32,6 +32,8 @@ class AttachmentService
     {
         abort_unless(in_array(strtolower($file->getClientOriginalExtension()), self::ALLOWED_MIMES, true), 422, 'File type not allowed.');
         $path = $file->store("{$collection}/".date('Y/m'), Attachment::DISK);
+        if (! is_string($path) || $path === '') throw new \RuntimeException('The uploaded file could not be stored.');
+
         return $model->attachments()->create([
             'collection' => $collection, 'title' => $title, 'path' => $path, 'original_name' => $file->getClientOriginalName(),
             'mime' => $file->getMimeType(), 'size' => $file->getSize(), 'uploaded_by' => $by?->id ?? auth()->id(),

@@ -6,6 +6,7 @@ use App\Enums\InstalmentStatus;
 use App\Models\Agreement;
 use App\Models\Instalment;
 use App\Models\Rental;
+use Illuminate\Support\Facades\DB;
 use App\Support\Audit;
 use App\Support\Money;
 use Carbon\Carbon;
@@ -50,6 +51,15 @@ class InstalmentService
      * remaining balance across the remaining months of the rental ("change payment plan" amendments).
      */
     public function replanRemaining(Rental $rental, Carbon $from, int $count, ?Carbon $until = null): void
+    {
+        // Atomic on its own: cancel + re-create happen together, and the rental row lock serialises concurrent re-plans.
+        DB::transaction(function () use ($rental, $from, $count, $until) {
+            Rental::whereKey($rental->id)->lockForUpdate()->firstOrFail();
+            $this->replanRemainingLocked($rental, $from, $count, $until);
+        });
+    }
+
+    private function replanRemainingLocked(Rental $rental, Carbon $from, int $count, ?Carbon $until): void
     {
         $open = $rental->instalments()->where('status', InstalmentStatus::Scheduled->value)->whereDate('due_date', '>=', $from)->get();
         if ($open->isEmpty()) throw ValidationException::withMessages(['instalments' => 'There are no unpaid instalments left to re-plan.']);

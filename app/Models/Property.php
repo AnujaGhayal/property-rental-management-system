@@ -20,7 +20,6 @@ class Property extends Model
     }
 
     public function owner() { return $this->belongsTo(User::class, 'owner_id'); }
-    public function buildings() { return $this->hasMany(Building::class); }
     public function units() { return $this->hasMany(Unit::class); }
     public function ownerships() { return $this->hasMany(PropertyOwnership::class); }
     public function rentals() { return $this->hasMany(Rental::class); }

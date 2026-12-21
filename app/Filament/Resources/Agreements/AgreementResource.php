@@ -76,11 +76,9 @@ class AgreementResource extends Resource
     public static function infolist(Schema $schema): Schema
     {
         return $schema->components([
-            Section::make('Agreement')->columns(['default' => 1, 'md' => 3])->schema([
+            Section::make('Agreement')->columnSpanFull()->columns(['default' => 1, 'md' => 4])->schema([
                 TextEntry::make('title')->columnSpanFull(),
                 TextEntry::make('reference')->copyable(),
-                TextEntry::make('version')->prefix('v'),
-                TextEntry::make('kind')->badge()->formatStateUsing(fn ($state) => ucfirst($state)),
                 TextEntry::make('status')->badge(),
                 TextEntry::make('start_date')->label('Term start')->date('d M Y'),
                 TextEntry::make('end_date')->label('Term end')->date('d M Y'),
@@ -90,18 +88,55 @@ class AgreementResource extends Resource
                 TextEntry::make('rental.annual_rent')->label('Annual rent')->formatStateUsing(fn ($state) => Money::format($state)),
                 TextEntry::make('rental.security_deposit')->label('Security deposit')->formatStateUsing(fn ($state) => Money::format($state)),
                 Html::make(fn (Agreement $a) => Ui::kv(array_filter([
-                    'Previous version / agreement' => $a->parent ? Links::anchor(Links::agreementUrl($a->parent), $a->parent->reference.' v'.$a->parent->version) : null,
-                    'Newer versions' => $a->children->isNotEmpty() ? new HtmlString($a->children->map(fn ($c) => Links::anchor(Links::agreementUrl($c), $c->reference.' ('.$c->kind.')'))->implode(', ')) : null,
+                    'Earlier agreement' => $a->parent ? Links::anchor(Links::agreementUrl($a->parent), $a->parent->reference) : null,
+                    'Related agreements' => $a->children->isNotEmpty() ? new HtmlString($a->children->map(fn ($c) => Links::anchor(Links::agreementUrl($c), $c->reference))->implode(', ')) : null,
                 ])))->columnSpanFull(),
             ]),
-            Section::make('Signatures')->schema([
-                Html::make(fn (Agreement $a) => Ui::kv(['Tenant' => static::signature($a, 'tenant'), 'Landlord' => static::signature($a, 'landlord'), 'Content hash (SHA-256)' => $a->content_hash ?: 'Set when the first party signs'])),
-                Html::make(Ui::note('Signing is recorded from the secure approval page: you confirm with a one-time code sent to your verified e-mail or phone and type your full name. This is a recorded acknowledgement inside this system, not a certified electronic signature. Once one party signs, the document is locked.')),
+            Section::make('Signatures')->columnSpanFull()->schema([
+                Html::make(function (Agreement $a) {
+                    $card = function (string $party, string $label) use ($a): string {
+                        $detail = static::signature($a, $party);
+                        $signed = $detail !== 'Not signed yet';
+                        $name = $a->{$party.'_signature_name'} ?: ($signed ? 'Recorded signature' : 'Awaiting signature');
+                        $tone = $signed ? '#86efac' : '#fcd34d';
+                        $background = $signed ? '#052e16' : '#422006';
+
+                        return '<div style="border:1px solid #30323a;border-radius:12px;background:#1b1c20;padding:15px">'
+                            .'<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px">'
+                            .'<strong style="color:#f4f4f5;font-size:14px">'.e($label).'</strong>'
+                            .'<span style="border-radius:999px;background:'.$background.';padding:4px 9px;color:'.$tone.';font-size:11px;font-weight:650">'.($signed ? 'Signed' : 'Pending').'</span>'
+                            .'</div><div style="color:#e4e4e7;font-size:14px;font-weight:600">'.e($name).'</div>'
+                            .'<div style="margin-top:5px;color:#a1a1aa;font-size:12px;line-height:1.5">'.e($detail).'</div></div>';
+                    };
+
+                    return new HtmlString(
+                        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px">'
+                        .$card('tenant', 'Tenant').$card('landlord', 'Landlord')
+                        .'<p style="grid-column:1/-1;margin:0;border-left:3px solid #0f766e;border-radius:5px;background:#202126;padding:11px 13px;color:#a1a1aa;font-size:12px;line-height:1.55">Each party confirms through the secure approval page using a one-time code and their full name. This records acknowledgement in PRMS; it is not a certified electronic signature.</p>'
+                        .'</div>'
+                    );
+                }),
             ]),
-            Section::make('Document')->visible(false)->schema([
-                Html::make(fn (Agreement $a) => new HtmlString('<iframe sandbox title="Agreement preview" class="w-full rounded-lg border bg-white" style="height:28rem" srcdoc="'.e('<body style="font-family:sans-serif;font-size:14px;padding:12px">'.$a->body.'</body>').'"></iframe>')),
-                Html::make(fn (Agreement $a) => new HtmlString('<a class="text-primary-600 underline" target="_blank" rel="noopener" href="'.e(route('agreements.print', $a)).'">Open printable version</a>')),
-            ]),
+            Section::make('Agreement document')
+                ->columnSpanFull()
+                ->description('Review the generated agreement below. Use Print to print it or save a PDF copy.')
+                ->schema([
+                    Html::make(function (Agreement $a) {
+                        $url = e(route('agreements.print', $a));
+                        $title = e($a->title);
+
+                        return new HtmlString(
+                            '<div style="overflow:hidden;border:1px solid #3f3f46;border-radius:14px;background:#202126">'
+                            .'<div style="display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid #3f3f46;padding:14px 16px">'
+                            .'<div style="display:flex;align-items:center;gap:11px;min-width:0">'
+                            .'<span style="display:flex;align-items:center;justify-content:center;width:38px;height:38px;flex:0 0 38px;border:1px solid #285b55;border-radius:10px;background:#20312f;color:#5eead4">'
+                            .'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="width:20px;height:20px"><path stroke-linecap="round" stroke-linejoin="round" d="M8 3.75h5.5L19 9.25v10A1.75 1.75 0 0 1 17.25 21h-9.5A1.75 1.75 0 0 1 6 19.25v-13.75A1.75 1.75 0 0 1 7.75 3.75Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M13 4v5h5M9 13h6M9 16h6"/></svg>'
+                            .'</span><span style="display:grid;gap:3px;min-width:0"><strong style="overflow:hidden;color:#f4f4f5;font-size:14px;text-overflow:ellipsis;white-space:nowrap">'.$title.'</strong><small style="color:#a1a1aa;font-size:12px">Print-ready agreement document</small></span>'
+                            .'</div><a href="'.$url.'" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;border:1px solid #0f766e;border-radius:9px;background:#0f766e;padding:9px 12px;color:#fff;font-size:12px;font-weight:650;text-decoration:none">Open printable document <span aria-hidden="true">↗</span></a>'
+                            .'</div><iframe src="'.$url.'" title="Agreement document: '.$title.'" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-same-origin" onload="this.style.height = Math.max(680, this.contentDocument.documentElement.scrollHeight + 24) + String.fromCharCode(112,120)" style="display:block;width:100%;height:78vh;min-height:680px;border:0;background:#fff"></iframe></div>'
+                        );
+                    })->columnSpanFull(),
+                ]),
             Section::make('Attachments')->visible(false)->schema([Html::make(fn (Agreement $a) => Ui::attachments($a))]),
             Section::make('Amendments')->visible(false)->schema([
                 Html::make(function (Agreement $a) {
@@ -166,21 +201,25 @@ class AgreementResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query) => $query->with(['rental.unit.property', 'rental.unit.building', 'rental.tenant', 'rental.landlord']))
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['rental.unit.property', 'rental.tenant', 'rental.landlord']))
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('reference')->searchable()->sortable(),
                 TextColumn::make('title')->limit(45)->wrap()->searchable(),
-                TextColumn::make('kind')->badge()->formatStateUsing(fn ($state) => ucfirst($state)),
-                TextColumn::make('version')->prefix('v'),
-                TextColumn::make('status')->badge()->sortable(),
+                TextColumn::make('status')->badge()->sortable()
+                    ->state(fn (Agreement $record) => \App\Filament\Support\StatusFilters::agreementLabel($record->status))
+                    ->color(fn (Agreement $record) => $record->status->getColor()),
                 TextColumn::make('rental.tenant.name')->label('Tenant'),
                 TextColumn::make('rental.landlord.name')->label('Landlord')->visible(fn () => ! Viewer::is('landlord')),
                 TextColumn::make('signatures')->label('Signed')->state(fn (Agreement $a) => ($a->tenant_signed_at ? 'Tenant ✓' : 'Tenant —').' · '.($a->landlord_signed_at ? 'Landlord ✓' : 'Landlord —')),
                 TextColumn::make('end_date')->label('Ends')->date('d M Y')->sortable(),
             ])
             ->filters([
-                SelectFilter::make('status')->options(AgreementStatus::options()),
+                SelectFilter::make('status')
+                    ->options(fn () => \App\Filament\Support\StatusFilters::agreementOptions(static::getEloquentQuery()))
+                    ->query(fn (Builder $query, array $data) => filled($data['value'] ?? null)
+                        ? \App\Filament\Support\StatusFilters::filterAgreement($query, $data['value'])
+                        : $query),
             ])
             ->recordActions([ViewAction::make(), static::signAction()])
             ->emptyStateHeading('No agreements yet');

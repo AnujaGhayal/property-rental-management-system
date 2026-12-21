@@ -24,8 +24,6 @@ use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
-use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Toggle;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Grid;
@@ -39,6 +37,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\HtmlString;
 
 class RentalApplicationResource extends Resource
@@ -80,7 +79,7 @@ class RentalApplicationResource extends Resource
     private static function unitOf(Get $get): ?Unit
     {
         $id = $get('unit_id');
-        return $id ? Unit::with(['property', 'building'])->find($id) : null;
+        return $id ? Unit::with(['property'])->find($id) : null;
     }
 
     /** Tenant application form. */
@@ -89,14 +88,15 @@ class RentalApplicationResource extends Resource
         $max = app(SettingsService::class)->int('max_duration_months');
 
         return $schema->components([
-            Section::make('Property & unit')->schema([
+            Section::make('Property & unit')->columnSpanFull()->columns(['default' => 1, 'md' => 2])->schema([
                 \App\Filament\Support\OnBehalf::tenantSelect(),
                 Select::make('unit_id')->label('Unit')->required()->searchable()->live()
                     ->default(fn () => request()->integer('unit') ?: null)
-                    ->options(fn () => Unit::searchable()->with(['property', 'building'])->limit(300)->get()->mapWithKeys(fn (Unit $u) => [$u->id => $u->full_label.' — '.Money::format($u->annual_rent).'/yr'])->all())
+                    ->options(fn () => Unit::searchable()->with(['property'])->limit(300)->get()->mapWithKeys(fn (Unit $u) => [$u->id => $u->full_label.' — '.Money::format($u->annual_rent).'/yr'])->all())
                     ->helperText(fn () => \App\Filament\Support\OnBehalf::staff()
                         ? 'Only AVAILABLE units in VERIFIED properties are listed. A unit missing here is occupied, reserved, or its property is not verified yet — add or fix it under Properties / Units first. (Already-let flats are registered with “Register Midterm rental” instead.)'
                         : 'Only available units in verified properties are listed. Use "Search properties" to browse.')
+                    ->columnSpanFull()
                     ->validationMessages(['required' => 'Please choose the unit you are applying for.']),
                 Html::make(function (Get $get) {
                     $u = static::unitOf($get);
@@ -107,9 +107,9 @@ class RentalApplicationResource extends Resource
                         'Annual rent' => Money::format($u->annual_rent), 'Security deposit' => Money::format($u->security_deposit),
                         'Available from' => $u->available_from?->format('d M Y') ?? 'Immediately', 'Status' => $u->status->getLabel(),
                     ]);
-                }),
+                })->columnSpanFull(),
             ]),
-            Section::make('Tenancy terms')->columns(['default' => 1, 'md' => 3])->schema([
+            Section::make('Tenancy terms')->columnSpanFull()->columns(['default' => 1, 'md' => 2])->schema([
                 DatePicker::make('desired_start_date')->label('Desired start date')->required()->native(false)->displayFormat('d M Y')->live()
                     ->minDate(function (Get $get) {
                         $from = static::unitOf($get)?->available_from;
@@ -141,15 +141,10 @@ class RentalApplicationResource extends Resource
                     return new HtmlString('<div class="space-y-2"><div class="font-medium">Payment schedule preview (calculated, read-only)</div><div class="text-sm text-gray-500">Contract ends '.e($end->format('d M Y')).'. Final amounts are fixed in the agreement.</div>'.Ui::schedule($rows).'</div>');
                 })->columnSpanFull(),
             ]),
-            Section::make('About you')->columns(['default' => 1, 'md' => 2])->schema([
-                TextInput::make('occupants_count')->label('Number of occupants')->numeric()->integer()->minValue(1)->maxValue(20)->default(1)->required()
-                    ->helperText('Including yourself.'),
-                Toggle::make('has_pets')->label('I have pets')->inline(false),
-                TextInput::make('monthly_income')->label('Monthly income (optional)')->numeric()->minValue(0)->step(0.01)
-                    ->prefix(app(SettingsService::class)->currency())->helperText('Shared only with the landlord and administrators.'),
+            Section::make('Message to the landlord')->columnSpanFull()->schema([
                 Textarea::make('message')->label('Message to the landlord')->rows(4)->maxLength(2000)->columnSpanFull(),
             ]),
-            Section::make()->schema([
+            Section::make()->columnSpanFull()->schema([
                 Checkbox::make('confirm')->label('I confirm the information is accurate and understand the unit is reserved for me only for a limited time while the landlord decides.')
                     ->accepted()->dehydrated(false)->validationMessages(['accepted' => 'Please confirm before submitting.']),
             ]),
@@ -165,7 +160,6 @@ class RentalApplicationResource extends Resource
                 TextEntry::make('desired_start_date')->label('Desired start')->date('d M Y'),
                 TextEntry::make('duration_months')->label('Duration')->formatStateUsing(fn ($state, $record) => $state.' months (ends '.$record->desired_start_date->copy()->addMonthsNoOverflow((int) $state)->subDay()->format('d M Y').')'),
                 TextEntry::make('instalment_count')->label('Payment plan')->formatStateUsing(fn ($state, $record) => InstalmentCalculator::planLabel((int) $state, (int) $record->duration_months)),
-                TextEntry::make('occupants_count')->label('Occupants'),
                 TextEntry::make('has_pets')->label('Pets')->formatStateUsing(fn ($state) => $state ? 'Yes' : 'No'),
                 TextEntry::make('unit.annual_rent')->label('Annual rent')->formatStateUsing(fn ($state) => Money::format($state)),
                 TextEntry::make('unit.security_deposit')->label('Security deposit')->formatStateUsing(fn ($state) => Money::format($state)),
@@ -185,6 +179,7 @@ class RentalApplicationResource extends Resource
                 TextEntry::make('tenant.name')->label('Name'),
                 TextEntry::make('tenant.email')->label('E-mail')->placeholder('—'),
                 TextEntry::make('tenant.phone')->label('Phone')->placeholder('—'),
+                TextEntry::make('employer')->placeholder('—'),
                 TextEntry::make('monthly_income')->label('Monthly income')->formatStateUsing(fn ($state) => $state === null ? '—' : Money::format($state)),
                 TextEntry::make('tenant.tenantDetail.occupation')->label('Occupation')->placeholder('—'),
                 TextEntry::make('tenant.tenantDetail.household_size')->label('Household size')->placeholder('—'),
@@ -233,7 +228,7 @@ class RentalApplicationResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query) => $query->with(['unit.property', 'unit.building', 'tenant', 'landlord']))
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['unit.property', 'tenant', 'landlord']))
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('id')->label('#')->sortable(),
@@ -247,7 +242,7 @@ class RentalApplicationResource extends Resource
                     ->description(fn (RentalApplication $r) => $r->isOpen() && $r->reservation_expires_at ? ($r->reservation_expires_at->isPast() ? 'expired' : $r->reservation_expires_at->diffForHumans(['parts' => 2])) : null),
                 TextColumn::make('created_at')->label('Submitted')->dateTime('d M Y')->sortable()->toggleable(),
             ])
-            ->filters([SelectFilter::make('status')->options(ApplicationStatus::options())])
+            ->filters([SelectFilter::make('status')->options(Arr::except(ApplicationStatus::options(), [ApplicationStatus::Converted->value]))])   // 'converted' is never set
             ->recordActions([
                 ViewAction::make(),
                 ApprovalActions::review(),
