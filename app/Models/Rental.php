@@ -24,7 +24,7 @@ class Rental extends Model
             'type' => RentalType::class, 'status' => RentalStatus::class,
             'original_start_date' => 'date', 'start_date' => 'date', 'end_date' => 'date', 'termination_effective_date' => 'date',
             'annual_rent' => 'decimal:2', 'security_deposit' => 'decimal:2', 'agreement_document_missing' => 'boolean',
-            'deposit_received_at' => 'datetime', 'move_in_confirmed_at' => 'datetime', 'activated_at' => 'datetime', 'terminated_at' => 'datetime',
+            'deposit_received_at' => 'datetime', 'activated_at' => 'datetime', 'terminated_at' => 'datetime',
         ];
     }
 

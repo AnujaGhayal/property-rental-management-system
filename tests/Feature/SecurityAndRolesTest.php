@@ -7,7 +7,6 @@ use App\Enums\Role;
 use App\Models\Agreement;
 use App\Models\Attachment;
 use App\Models\AuditLog;
-use App\Models\Building;
 use App\Models\Property;
 use App\Models\Rental;
 use App\Models\Unit;
@@ -73,21 +72,20 @@ class SecurityAndRolesTest extends TestCase
         $admin = $this->makeUser(Role::Admin);
         [, $property] = $this->marketplace();
         $this->assertTrue($this->can($admin, 'update', $property));
-        RoleModel::findByName('admin')->revokePermissionTo('properties.manage');
+        $admin->revokePermissionTo('properties.manage');
         app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
         $this->assertFalse($this->can($admin->refresh(), 'update', $property));
     }
 
-    public function test_landlord_can_only_touch_their_own_property_building_unit_and_rental(): void
+    public function test_landlord_can_only_touch_their_own_property_unit_and_rental(): void
     {
         [$l1, $p1, $u1] = $this->marketplace();
         [$l2, $p2, $u2] = $this->marketplace();
-        $b2 = $u2->building;
         $r2 = $this->registerMidterm($u2, $this->makeUser(Role::Tenant));
-        $this->assertTrue($this->can($l1, 'update', $p1));
+        $this->assertFalse($this->can($l1, 'update', $p1), 'a verified property is locked for its landlord');
+        $this->assertTrue($this->can($l1, 'update', $this->makeProperty($l1, PropertyStatus::Draft)));
         foreach (['view', 'update', 'delete'] as $a) $this->assertFalse($this->can($l1, $a, $p2), "property $a");
         $this->assertFalse($this->can($l1, 'update', $u2));
-        $this->assertFalse($this->can($l1, 'update', $b2));
         $this->assertFalse($this->can($l1, 'view', $r2));
         $this->assertSame(0, Rental::visibleTo($l1)->count());
         $this->assertSame(1, Rental::visibleTo($l2)->count());
@@ -209,9 +207,9 @@ class SecurityAndRolesTest extends TestCase
         $app = app(\App\Services\RentalApplicationService::class)->submit($tenant, $unit, ['desired_start_date' => today()->addWeek()->toDateString(), 'duration_months' => 12, 'instalment_count' => 1, 'occupants_count' => 1]);
         $a = $this->pendingApproval($app, $landlord);
 
-        $this->actingAs($landlord)->get(route('approvals.show', $a))->assertOk()->assertSee('Send me a code')->assertSee('Decline');
-        $this->actingAs($tenant)->get(route('approvals.show', $a))->assertOk()->assertDontSee('Decline'); // requester sees status only
-        $this->actingAs($this->makeUser(Role::Superadmin))->get(route('approvals.show', $a))->assertOk()->assertSee('Reason for intervening');
+        $this->followingRedirects()->actingAs($landlord)->get(route('approvals.show', $a))->assertOk()->assertSee('Send me a code')->assertSee('Decline')->assertDontSee('name="comment"', false)->assertDontSee('Request more information');
+        $this->followingRedirects()->actingAs($tenant)->get(route('approvals.show', $a))->assertOk()->assertDontSee('Decline'); // requester sees status only
+        $this->followingRedirects()->actingAs($this->makeUser(Role::Superadmin))->get(route('approvals.show', $a))->assertOk()->assertSee('Reason for intervening');
         $this->actingAs($stranger)->get(route('approvals.show', $a))->assertForbidden();
         $this->actingAs($this->makeUser(Role::Landlord))->get(route('approvals.show', $a))->assertForbidden();
 
@@ -231,11 +229,12 @@ class SecurityAndRolesTest extends TestCase
         $a = $this->pendingApproval($app, $landlord);
 
         $this->actingAs($tenant)->post(route('approvals.decide', $a), ['decision' => 'approved'])->assertForbidden();
+        $this->actingAs($landlord)->post(route('approvals.decide', $a), ['decision' => 'info_requested'])->assertSessionHasErrors('decision');
         $this->actingAs($landlord)->post(route('approvals.decide', $a), ['decision' => 'approved'])->assertSessionHasErrors('otp');
         $this->plantOtp($landlord->email, 'approval', '123456', $a->id);
-        $this->actingAs($landlord)->post(route('approvals.decide', $a), ['decision' => 'rejected', 'comment' => '', 'code' => '123456'])->assertSessionHasErrors('comment');
-        $this->actingAs($landlord)->post(route('approvals.decide', $a), ['decision' => 'approved', 'code' => '123456'])->assertRedirect(route('approvals.show', $a));
-        $this->assertSame('approved', $a->refresh()->status->value);
+        $this->actingAs($landlord)->post(route('approvals.decide', $a), ['decision' => 'rejected', 'code' => '123456'])->assertRedirect(route('approvals.show', $a));
+        $this->assertSame('rejected', $a->refresh()->status->value);
+        $this->assertSame('This request was declined.', $a->comment);
         $this->actingAs($landlord)->post(route('approvals.decide', $a), ['decision' => 'approved', 'code' => '123456'])->assertSessionHasErrors();
     }
 

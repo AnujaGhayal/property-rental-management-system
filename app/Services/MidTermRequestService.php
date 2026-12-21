@@ -49,6 +49,9 @@ class MidTermRequestService
             case T::ChangePaymentPlan:
                 $n = ($p['new_instalment_count'] ?? null) === 'monthly' ? 1 : (int) ($p['new_instalment_count'] ?? 0);   // 'monthly' is resolved against the remaining months when applied
                 if ($n < 1 || $n > InstalmentCalculator::MAX) $e['payload.new_instalment_count'] = 'Choose 1 to 12 instalments, or the monthly plan.';
+                try { $end = ! empty($p['end_date']) ? Carbon::parse($p['end_date'])->startOfDay() : null; } catch (\Throwable) { $end = null; }
+                if (! $end) $e['payload.end_date'] = 'Choose the end date.';
+                elseif ($end->gt($rental->end_date)) $e['payload.end_date'] = 'The end date must be on or before the agreement end date ('.$rental->end_date->format('d M Y').').';
                 break;
             case T::EarlyTermination:
                 if (empty($p['reason'])) $e['payload.reason'] = 'Give a reason for the early termination.';
@@ -59,6 +62,19 @@ class MidTermRequestService
         return $e;
     }
 
+    /** Friendly early checks for a payment-plan request (the same rules are enforced again when the amendment is applied). */
+    private function assertPlanFits(Rental $rental, Carbon $effective, array $p): void
+    {
+        $open = $rental->instalments()->where('status', 'scheduled')->whereDate('due_date', '>=', $effective)->count();
+        if ($open === 0) throw ValidationException::withMessages(['rental' => 'There are no unpaid instalments left to change the payment plan for.']);
+        $until = ! empty($p['end_date']) ? Carbon::parse($p['end_date'])->startOfDay() : $rental->end_date->copy();
+        $months = max(1, (int) ceil($effective->copy()->floatDiffInMonths($until->copy()->addDay())));
+        $n = ($p['new_instalment_count'] ?? null) === 'monthly' ? $months : (int) ($p['new_instalment_count'] ?? 0);
+        if (! InstalmentCalculator::validCount($n, $months)) {
+            throw ValidationException::withMessages(['payload.new_instalment_count' => "Only {$months} month(s) remain; choose at most ".min(12, $months).' instalments, or Monthly.']);
+        }
+    }
+
     public function submit(User $tenant, Rental $rental, array $data): MidTermRequest
     {
         if ($rental->tenant_id !== $tenant->id) throw new AuthorizationException('This is not your rental.');
@@ -66,7 +82,8 @@ class MidTermRequestService
         $effective = Carbon::parse($data['effective_date'])->startOfDay();
         $this->assertEligible($rental, $effective);
         if ($err = $this->validatePayload($rental, $type, $data['payload'] ?? [])) throw ValidationException::withMessages($err);
-        if (mb_strlen(trim($data['details'] ?? '')) < 10) throw ValidationException::withMessages(['details' => 'Please describe the request (at least 10 characters).']);
+        if ($type !== T::ChangePaymentPlan && mb_strlen(trim($data['details'] ?? '')) < 10) throw ValidationException::withMessages(['details' => 'Please describe the request (at least 10 characters).']);
+        if ($type === T::ChangePaymentPlan) $this->assertPlanFits($rental, $effective, $data['payload'] ?? []);
         if ($rental->midTermRequests()->where('type', $type->value)->whereIn('status', [RequestStatus::Submitted->value, RequestStatus::InfoRequested->value, RequestStatus::Accepted->value])->exists()) {
             throw ValidationException::withMessages(['type' => 'A similar request is already in progress for this rental.']);
         }
@@ -74,7 +91,7 @@ class MidTermRequestService
         return DB::transaction(function () use ($tenant, $rental, $type, $effective, $data) {
             $req = MidTermRequest::create([
                 'rental_id' => $rental->id, 'tenant_id' => $tenant->id, 'landlord_id' => $rental->landlord_id, 'type' => $type, 'effective_date' => $effective,
-                'title' => $data['title'] ?? $type->getLabel(), 'details' => $data['details'], 'payload' => $data['payload'] ?? [], 'status' => RequestStatus::Submitted,
+                'title' => $data['title'] ?? $type->getLabel(), 'details' => trim((string) ($data['details'] ?? '')) !== '' ? $data['details'] : 'Payment plan change requested.', 'payload' => $data['payload'] ?? [], 'status' => RequestStatus::Submitted,
             ]);
             $this->approvals->request(ApprovalType::MidTermRequest, $req, $rental->landlord, $tenant,
                 "{$tenant->name} requests: {$type->getLabel()} (effective {$effective->format('d M Y')}) for {$rental->unit->full_label}.");
@@ -128,7 +145,7 @@ class MidTermRequestService
             T::AddOccupant => 'add occupant '.($p['full_name'] ?? ''),
             T::RemoveOccupant => 'remove occupant #'.($p['occupant_id'] ?? ''),
             T::ChangeRent => 'annual rent changes to '.\App\Support\Money::format($p['new_annual_rent'] ?? 0),
-            T::ChangePaymentPlan => 'remaining balance re-planned into '.(($p['new_instalment_count'] ?? '?') === 'monthly' ? 'monthly payments' : ($p['new_instalment_count'] ?? '?').' instalment(s)'),
+            T::ChangePaymentPlan => 'remaining balance re-planned into '.(($p['new_instalment_count'] ?? '?') === 'monthly' ? 'monthly payments' : ($p['new_instalment_count'] ?? '?').' instalment(s)').(! empty($p['end_date']) ? ', fully paid by '.Carbon::parse($p['end_date'])->format('d M Y') : ''),
             T::EarlyTermination => 'tenancy ends early. '.($p['reason'] ?? ''),
             default => (string) ($p['terms_text'] ?? $r->details),
         };

@@ -51,7 +51,7 @@ class PortalWorkflowsTest extends TestCase
     private function applicationForm(Unit $unit, array $over = []): array
     {
         return $over + ['unit_id' => $unit->id, 'desired_start_date' => today()->addWeeks(3)->toDateString(), 'duration_months' => 12, 'instalment_count' => 4, 'occupants_count' => 2,
-            'has_pets' => false, 'employment_status' => 'employed', 'employer' => 'Acme LLC', 'monthly_income' => 25000, 'message' => 'Looking forward.', 'confirm' => true];
+            'has_pets' => false, 'employer' => 'Acme LLC', 'monthly_income' => 25000, 'message' => 'Looking forward.', 'confirm' => true];
     }
 
     // ---------- New Rental applications ----------
@@ -71,11 +71,11 @@ class PortalWorkflowsTest extends TestCase
     public function test_application_form_validates_and_blocks_unavailable_units_and_bad_terms(): void
     {
         $this->actingAs($this->tenant);
-        Livewire::test(CreateRentalApplication::class)->fillForm(['unit_id' => null, 'employment_status' => null, 'confirm' => false])->call('create')
-            ->assertHasFormErrors(['unit_id' => 'required', 'employment_status' => 'required', 'confirm']);
+        Livewire::test(CreateRentalApplication::class)->fillForm(['unit_id' => null, 'confirm' => false])->call('create')
+            ->assertHasFormErrors(['unit_id' => 'required', 'confirm']);
         // employer and income are optional for everyone
-        Livewire::test(CreateRentalApplication::class)->fillForm(['employment_status' => 'employed', 'employer' => null, 'monthly_income' => null])->call('create')->assertHasNoFormErrors(['monthly_income', 'employer']);
-        Livewire::test(CreateRentalApplication::class)->fillForm(['employment_status' => 'student', 'monthly_income' => null])->call('create')->assertHasNoFormErrors(['monthly_income']);
+        Livewire::test(CreateRentalApplication::class)->fillForm(['employer' => null, 'monthly_income' => null])->call('create')->assertHasNoFormErrors(['monthly_income', 'employer']);
+        Livewire::test(CreateRentalApplication::class)->fillForm(['monthly_income' => null])->call('create')->assertHasNoFormErrors(['monthly_income']);
         Livewire::test(CreateRentalApplication::class)->fillForm($this->applicationForm($this->unit, ['desired_start_date' => today()->subDay()->toDateString()]))->call('create')->assertHasFormErrors(['desired_start_date']);
         $this->assertSame(0, RentalApplication::count());
 
@@ -97,7 +97,7 @@ class PortalWorkflowsTest extends TestCase
         $this->get('/portal/rental-applications/'.$theirs->id)->assertNotFound();
         $this->actingAs($this->landlord);
         Livewire::test(ListRentalApplications::class)->assertCanSeeTableRecords([$mine])->assertCanNotSeeTableRecords([$theirs]);
-        $this->get('/portal/rental-applications/'.$mine->id)->assertOk()->assertSee($this->tenant->name);
+        $this->get('/portal/rental-applications/'.$mine->id)->assertOk()->assertSee($this->tenant->name)->assertDontSee('Occupants');
         $this->get('/portal/rental-applications/'.$theirs->id)->assertNotFound();
         $this->actingAs($this->admin);
         Livewire::test(ListRentalApplications::class)->assertCanSeeTableRecords([$mine, $theirs]);
@@ -131,7 +131,8 @@ class PortalWorkflowsTest extends TestCase
         Livewire::test(ListApprovalRequests::class)->assertCanNotSeeTableRecords([$approval]);
         $this->actingAs($this->tenant);   // requester
         Livewire::test(ListApprovalRequests::class)->assertCanSeeTableRecords([$approval])->assertTableActionHidden('review', $approval)->assertTableActionHidden('intervene', $approval)
-            ->assertTableActionVisible('resend', $approval)->callTableAction('resend', $approval);
+            ->assertTableActionHidden('resend', $approval);   // tenants no longer resend notifications
+        $this->post(route('approvals.resend', $approval))->assertForbidden();
         $this->actingAs($this->landlord);
         Livewire::test(ListApprovalRequests::class)->assertTableActionVisible('review', $approval)->assertTableActionHidden('intervene', $approval);
         $this->assertSame(1, \App\Filament\Resources\ApprovalRequests\ApprovalRequestResource::myPendingQuery()->count());
@@ -162,13 +163,18 @@ class PortalWorkflowsTest extends TestCase
         $agreement = $app->refresh()->rental->agreements()->firstOrFail();
         $signing = $this->pendingApproval($agreement, $this->tenant);
         $this->actingAs($this->tenant);
-        Livewire::test(ViewAgreement::class, ['record' => $agreement->id])->assertActionVisible('sign')->assertActionHidden('request_signatures')->assertActionHidden('upload')->assertSee($agreement->reference);
+        Livewire::test(ViewAgreement::class, ['record' => $agreement->id])->assertActionVisible('sign')->assertActionHidden('request_signatures')->assertActionDoesNotExist('upload')->assertSee($agreement->reference);
+        // the Document, Attachments and Amendments sections are hidden for every role
+        $this->get('/portal/agreements/'.$agreement->id)->assertOk()->assertDontSee('Open printable version')->assertDontSee('No amendments.')->assertDontSee('No documents attached.')->assertSee('Signatures');
+        $this->actingAs($this->landlord)->get('/portal/agreements/'.$agreement->id)->assertOk()->assertDontSee('Open printable version')->assertDontSee('No amendments.')->assertDontSee('No documents attached.');
+        $this->actingAs($this->admin)->get('/portal/agreements/'.$agreement->id)->assertOk()->assertDontSee('Open printable version')->assertDontSee('No amendments.');
+        $this->actingAs($this->tenant);
         Livewire::test(ListAgreements::class)->assertCanSeeTableRecords([$agreement]);
         $this->assertSame(route('approvals.show', $signing), \App\Filament\Resources\Agreements\AgreementResource::signAction()->record($agreement)->getUrl());
         $this->actingAs($this->other);
         $this->get('/portal/agreements/'.$agreement->id)->assertNotFound();
         $this->actingAs($this->admin);
-        Livewire::test(ViewAgreement::class, ['record' => $agreement->id])->assertActionHidden('sign')->assertActionVisible('upload')->assertActionHidden('request_signatures');
+        Livewire::test(ViewAgreement::class, ['record' => $agreement->id])->assertActionHidden('sign')->assertActionDoesNotExist('upload')->assertActionHidden('request_signatures');   // the upload button was removed for everyone
         // read-only: no edit/delete routes
         $this->assertFalse(\App\Filament\Resources\Agreements\AgreementResource::canEdit($agreement));
         $this->assertFalse(\App\Filament\Resources\Agreements\AgreementResource::canDelete($agreement));
@@ -237,15 +243,13 @@ class PortalWorkflowsTest extends TestCase
     {
         $rental = $this->registerMidterm($this->unit, $this->tenant);
         $this->actingAs($this->tenant);
-        $base = ['rental_id' => $rental->id, 'effective_date' => today()->addWeeks(2)->toDateString(), 'details' => 'Please process this change for me.'];
+        $base = ['rental_name' => $rental->unit->full_label, 'effective_date' => today()->addWeeks(2)->toDateString(), 'details' => 'Please process this change for me.'];
 
         Livewire::test(CreateMidTermRequest::class)->fillForm($base + ['type' => 'add_occupant', 'title' => 'Add spouse', 'payload' => ['relationship' => 'spouse']])->call('create')->assertHasFormErrors(['payload.full_name']);
         Livewire::test(CreateMidTermRequest::class)->fillForm($base + ['type' => 'change_rent', 'title' => 'Rent', 'payload' => ['new_annual_rent' => 0]])->call('create')->assertHasFormErrors();
         Livewire::test(CreateMidTermRequest::class)->fillForm($base + ['type' => 'early_termination', 'title' => 'Leave', 'payload' => []])->call('create')->assertHasFormErrors(['payload.reason']);
         Livewire::test(CreateMidTermRequest::class)->fillForm($base + ['type' => 'other', 'title' => 'Other', 'payload' => []])->call('create')->assertHasFormErrors(['payload.terms_text']);
-        Livewire::test(CreateMidTermRequest::class)->fillForm($base + ['type' => 'change_payment_plan', 'title' => 'Plan', 'payload' => []])->call('create')->assertHasFormErrors(['payload.new_instalment_count']);
-        Livewire::test(CreateMidTermRequest::class)->fillForm(array_merge($base, ['type' => 'change_rent', 'title' => 'Rent', 'payload' => ['new_annual_rent' => 100000], 'effective_date' => $rental->end_date->copy()->addDay()->toDateString()]))
-            ->call('create')->assertHasFormErrors(['effective_date']);
+        Livewire::test(CreateMidTermRequest::class)->fillForm($base + ['type' => 'change_payment_plan', 'payment_plan' => 'fixed', 'payload' => []])->call('create')->assertHasFormErrors(['payload.new_instalment_count']);   // Fixed needs a number of instalments
         $this->assertSame(0, MidTermRequest::count());
 
         Livewire::test(CreateMidTermRequest::class)->fillForm($base + ['type' => 'add_occupant', 'title' => 'Add spouse', 'payload' => ['full_name' => 'Nora Test', 'relationship' => 'spouse', 'nationality' => 'UAE', 'junk' => 'x']])
@@ -267,8 +271,8 @@ class PortalWorkflowsTest extends TestCase
         $rental = $this->registerMidterm($this->unit, $this->tenant);
         $rental->update(['status' => 'expired']);
         $this->actingAs($this->tenant);
-        Livewire::test(CreateMidTermRequest::class)->fillForm(['rental_id' => $rental->id, 'type' => 'other', 'title' => 'x', 'effective_date' => today()->addWeek()->toDateString(),
-            'details' => 'Please process this change for me.', 'payload' => ['terms_text' => 'x']])->call('create')->assertHasFormErrors(['rental_id']);
+        Livewire::test(CreateMidTermRequest::class)->fillForm(['rental_name' => $rental->unit->full_label, 'type' => 'other', 'title' => 'x', 'effective_date' => today()->addWeek()->toDateString(),
+            'details' => 'Please process this change for me.', 'payload' => ['terms_text' => 'x']])->call('create')->assertHasFormErrors(['rental_name']);
         $this->assertSame(0, MidTermRequest::count());
         $this->assertCount(0, \App\Filament\Resources\MidTermRequests\MidTermRequestResource::eligibleRentals());
         $this->actingAs($this->tenant2);
@@ -284,8 +288,8 @@ class PortalWorkflowsTest extends TestCase
         $app = app(RentalApplicationService::class)->submit($this->tenant2, $unit2, ['desired_start_date' => today()->addWeek()->toDateString(), 'duration_months' => 12, 'instalment_count' => 2]);
         $renewal = app(\App\Services\RenewalService::class)->submit($this->tenant, $rental, ['proposed_start_date' => $rental->end_date->copy()->addDay()->toDateString(), 'duration_months' => 12,
             'proposed_annual_rent' => '126000', 'proposed_security_deposit' => '6000', 'proposed_instalment_count' => 4]);
-        $mid = app(\App\Services\MidTermRequestService::class)->submit($this->tenant, $rental, ['type' => 'change_payment_plan', 'effective_date' => today()->addWeek()->toDateString(),
-            'details' => 'Please process this change.', 'payload' => ['new_instalment_count' => 3]]);
+        $mid = app(\App\Services\MidTermRequestService::class)->submit($this->tenant, $rental, ['type' => 'other', 'effective_date' => today()->addWeek()->toDateString(),
+            'details' => 'Please process this change.', 'payload' => ['terms_text' => 'Another change']]);
         $agreement = $rental->agreements()->firstOrFail();
         $super = $this->makeUser(Role::Superadmin);
 

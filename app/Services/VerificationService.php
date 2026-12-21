@@ -42,13 +42,18 @@ class VerificationService
     public function submitProperty(Property $property, User $actor): void
     {
         $landlord = $property->owner;
+        if (! $actor->isLandlord() || (int) $property->owner_id !== (int) $actor->id) {
+            throw ValidationException::withMessages(['property' => 'Only the landlord who owns this property can submit it for verification.']);
+        }
+        if ($landlord?->landlordDetail?->verification_status !== VerificationStatus::Verified) {
+            throw ValidationException::withMessages(['property' => 'Your landlord account must be verified before you can submit a property.']);
+        }
         if (! in_array($property->status, [PropertyStatus::Draft, PropertyStatus::Rejected, PropertyStatus::InfoRequested], true)) {
             throw ValidationException::withMessages(['property' => 'This property is not in a state that can be submitted.']);
         }
-        if ($landlord->landlordDetail?->verification_status !== VerificationStatus::Verified) {
-            throw ValidationException::withMessages(['property' => 'Your landlord account must be verified before properties can be submitted.']);
-        }
-        if (! $property->ownerships()->exists()) throw ValidationException::withMessages(['property' => 'Add ownership details (title deed) before submitting.']);
+        $hasTitleDeed = $property->attachments()->where('collection', 'title_deed')->exists()
+            || $property->ownerships()->whereHas('attachments', fn ($q) => $q->where('collection', 'deed'))->exists();
+        if (! $hasTitleDeed) throw ValidationException::withMessages(['property' => 'Upload the title deed before submitting this property for verification.']);
 
         $property->update(['status' => PropertyStatus::PendingVerification]);
         Audit::log('property.submitted', $property, null, null, null, $actor);
@@ -57,6 +62,10 @@ class VerificationService
 
     public function applyPropertyDecision(Property $p, string $decision, ?string $comment, User $actor): void
     {
+        if ($decision === 'approved' && ! $p->attachments()->where('collection', 'title_deed')->exists()
+            && ! $p->ownerships()->whereHas('attachments', fn ($q) => $q->where('collection', 'deed'))->exists()) {
+            throw ValidationException::withMessages(['property' => 'A title deed must be available before a property can be approved.']);
+        }
         $status = ['approved' => PropertyStatus::Verified, 'rejected' => PropertyStatus::Rejected, 'info_requested' => PropertyStatus::InfoRequested][$decision];
         $p->update(['status' => $status, 'verification_notes' => $comment,
             'verified_by' => $status === PropertyStatus::Verified ? $actor->id : null, 'verified_at' => $status === PropertyStatus::Verified ? now() : null]);

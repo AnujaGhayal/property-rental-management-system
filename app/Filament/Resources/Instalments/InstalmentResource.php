@@ -52,7 +52,7 @@ class InstalmentResource extends Resource
     {
         $u = auth()->user();
         if (! $u || ! $u->isTenant()) return null;
-        $n = static::getEloquentQuery()->whereIn('status', self::UNPAID)->whereDate('due_date', '<', today())->count();
+        $n = static::getEloquentQuery()->whereIn('status', self::UNPAID)->where('due_date', '<', today()->toDateString())->count();
         return $n ? (string) $n : null;
     }
 
@@ -103,7 +103,7 @@ class InstalmentResource extends Resource
             ->visible(fn (Instalment $i) => Viewer::can('payments.manage') && $i->isPayable())
             ->modalHeading('Record an offline payment')->modalDescription('For cash, bank transfer or cheque received outside the system. A receipt is issued, the tenant is notified, and it is audited.')
             ->schema(fn (Instalment $i) => [
-                TextInput::make('amount')->label('Amount received')->numeric()->required()->minValue(0.01)->maxValue((float) $i->outstanding)->step(0.01)->default($i->outstanding)
+                TextInput::make('amount')->label('Amount received')->numeric()->required()->minValue(0.01)->maxValue((float) $i->outstanding)->step(0.01)->rule('decimal:0,2')->default($i->outstanding)
                     ->prefix(app(\App\Services\SettingsService::class)->currency())->helperText('At most the outstanding '.Money::format($i->outstanding).'.'),
                 Select::make('offline_method')->label('How was it paid?')->required()->native(false)->options(['cash' => 'Cash', 'bank_transfer' => 'Bank transfer', 'cheque' => 'Cheque'])->default('bank_transfer'),
                 DatePicker::make('paid_at')->label('Date received')->required()->native(false)->default(today())->maxDate(today()),
@@ -129,7 +129,7 @@ class InstalmentResource extends Resource
     {
         $outstandingExpr = "CASE WHEN status IN ('scheduled','partially_paid') THEN amount - paid_amount ELSE 0 END";
         return $table
-            ->modifyQueryUsing(fn (Builder $query) => $query->with(['rental.unit.property', 'rental.unit.building', 'rental.tenant'])
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['rental.unit.property', 'rental.tenant'])
                 ->orderByRaw("CASE WHEN status IN ('paid','waived','cancelled') THEN 1 ELSE 0 END")->orderBy('due_date')->orderBy('sequence'))
             ->defaultSort(fn () => null)
             ->columns([
@@ -144,17 +144,15 @@ class InstalmentResource extends Resource
                 TextColumn::make('display_status')->label('Status')->badge()->state(fn (Instalment $i) => $i->display_status),
             ])
             ->filters([
-                SelectFilter::make('status')->options(InstalmentStatus::options())->query(function (Builder $query, array $data) {
+                SelectFilter::make('status')->options(array_diff_key(InstalmentStatus::options(), array_flip([
+                    InstalmentStatus::PartiallyPaid->value,
+                    InstalmentStatus::Waived->value,
+                ])))->query(function (Builder $query, array $data) {
                     $v = $data['value'] ?? null;
                     if (! $v) return $query;
-                    return $v === 'overdue' ? $query->whereIn('status', self::UNPAID)->whereDate('due_date', '<', today()) : $query->where('status', $v);
+                    return $v === 'overdue' ? $query->whereIn('status', self::UNPAID)->where('due_date', '<', today()->toDateString()) : $query->where('status', $v);
                 }),
-                Filter::make('overdue')->label('Overdue only')->toggle()->query(fn (Builder $query) => $query->whereIn('status', self::UNPAID)->whereDate('due_date', '<', today())),
-                SelectFilter::make('rental_id')->label('Rental')->visible(fn () => Viewer::is('staff'))->searchable()
-                    ->getSearchResultsUsing(fn (string $search) => Rental::with('unit.property')->whereHas('unit.property', fn ($p) => $p->where('name', 'like', "%$search%"))->limit(30)->get()->mapWithKeys(fn ($r) => [$r->id => '#'.$r->id.' '.$r->unit->full_label])->all())
-                    ->getOptionLabelUsing(fn ($value) => ($r = Rental::with('unit.property')->find($value)) ? '#'.$r->id.' '.$r->unit->full_label : $value),
-                Filter::make('due_between')->label('Due date range')->schema([DatePicker::make('from')->label('Due from')->native(false), DatePicker::make('until')->label('Due until')->native(false)])
-                    ->query(fn (Builder $query, array $data) => $query->when($data['from'] ?? null, fn ($query, $v) => $query->whereDate('due_date', '>=', $v))->when($data['until'] ?? null, fn ($query, $v) => $query->whereDate('due_date', '<=', $v))),
+                Filter::make('overdue')->label('Overdue only')->toggle()->query(fn (Builder $query) => $query->whereIn('status', self::UNPAID)->where('due_date', '<', today()->toDateString())),
             ])
             ->recordActions([static::payNowAction(), static::recordManualAction(), static::changeStatusAction()])
             ->emptyStateHeading('No instalments');

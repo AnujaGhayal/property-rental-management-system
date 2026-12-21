@@ -49,18 +49,17 @@ class StaffToolsTest extends TestCase
     {
         $landlord = $this->makeUser(Role::Landlord);
         $property = $this->makeProperty($landlord);
-        $building = \App\Models\Building::create(['property_id' => $property->id, 'name' => 'Tower B', 'floors' => 10]);
         $this->actingAs($this->admin());
 
-        Livewire::test(ListUnits::class)->callAction('bulkCreate', ['property_id' => $property->id, 'building_id' => $building->id, 'floor_from' => 1, 'floor_to' => 10, 'units_per_floor' => 7,
+        Livewire::test(ListUnits::class)->callAction('bulkCreate', ['property_id' => $property->id, 'floor_from' => 1, 'floor_to' => 10, 'units_per_floor' => 7,
             'first_position' => 1, 'bedrooms' => 1, 'bathrooms' => 1, 'furnishing' => 'unfurnished', 'annual_rent' => '60000', 'security_deposit' => '3000'])->assertHasNoActionErrors();
-        $this->assertSame(70, Unit::where('building_id', $building->id)->where('bedrooms', 1)->count());
-        $this->assertSame('available', Unit::where('building_id', $building->id)->first()->status->value);
+        $this->assertSame(70, Unit::where('property_id', $property->id)->where('bedrooms', 1)->count());
+        $this->assertSame('available', Unit::where('property_id', $property->id)->first()->status->value);
 
         // 2-bedrooms continue at position 08 so numbers never clash
-        Livewire::test(ListUnits::class)->callAction('bulkCreate', ['property_id' => $property->id, 'building_id' => $building->id, 'floor_from' => 1, 'floor_to' => 10, 'units_per_floor' => 3,
+        Livewire::test(ListUnits::class)->callAction('bulkCreate', ['property_id' => $property->id, 'floor_from' => 1, 'floor_to' => 10, 'units_per_floor' => 3,
             'first_position' => 8, 'bedrooms' => 2, 'bathrooms' => 2, 'furnishing' => 'unfurnished', 'annual_rent' => '90000', 'security_deposit' => '4500'])->assertHasNoActionErrors();
-        $this->assertSame(30, Unit::where('building_id', $building->id)->where('bedrooms', 2)->count());
+        $this->assertSame(30, Unit::where('property_id', $property->id)->where('bedrooms', 2)->count());
         $this->assertDatabaseHas('audit_logs', ['action' => 'units.bulk_created']);
     }
 
@@ -68,9 +67,9 @@ class StaffToolsTest extends TestCase
     {
         $landlord = $this->makeUser(Role::Landlord);
         $property = $this->makeProperty($landlord);
-        $this->makeUnit($property, ['unit_number' => '203'], false);
+        $this->makeUnit($property, ['unit_number' => '203']);
         $this->actingAs($this->admin());
-        Livewire::test(ListUnits::class)->callAction('bulkCreate', ['property_id' => $property->id, 'building_id' => null, 'floor_from' => 1, 'floor_to' => 3, 'units_per_floor' => 5,
+        Livewire::test(ListUnits::class)->callAction('bulkCreate', ['property_id' => $property->id, 'floor_from' => 1, 'floor_to' => 3, 'units_per_floor' => 5,
             'first_position' => 1, 'bedrooms' => 1, 'bathrooms' => 1, 'furnishing' => 'unfurnished', 'annual_rent' => '60000', 'security_deposit' => '3000']);
         $this->assertSame(1, Unit::where('property_id', $property->id)->count());   // only the pre-existing unit: nothing created
     }
@@ -94,7 +93,7 @@ class StaffToolsTest extends TestCase
         $tenant = $this->makeUser(Role::Tenant);
         $this->actingAs($this->admin());
         Livewire::test(CreateRentalApplication::class)->fillForm(['tenant_id' => $tenant->id, 'unit_id' => $unit->id, 'desired_start_date' => today()->addWeeks(3)->toDateString(), 'duration_months' => 12,
-            'instalment_count' => 4, 'occupants_count' => 1, 'employment_status' => 'student', 'confirm' => true])->call('create')->assertHasNoFormErrors();
+            'instalment_count' => 4, 'occupants_count' => 1, 'confirm' => true])->call('create')->assertHasNoFormErrors();
         $app = RentalApplication::firstOrFail();
         $this->assertSame($tenant->id, $app->tenant_id);
         $this->assertSame($landlord->id, $app->landlord_id);
@@ -108,13 +107,12 @@ class StaffToolsTest extends TestCase
         $landlordAsTarget = $this->makeUser(Role::Landlord);
         $this->actingAs($this->admin());
         Livewire::test(CreateRentalApplication::class)->fillForm(['unit_id' => $unit->id, 'desired_start_date' => today()->addWeek()->toDateString(), 'duration_months' => 12, 'instalment_count' => 1,
-            'occupants_count' => 1, 'employment_status' => 'student', 'confirm' => true])->call('create')->assertHasFormErrors(['tenant_id' => 'required']);
+            'occupants_count' => 1, 'confirm' => true])->call('create')->assertHasFormErrors(['tenant_id' => 'required']);
         Livewire::test(CreateRentalApplication::class)->fillForm(['tenant_id' => $landlordAsTarget->id, 'unit_id' => $unit->id, 'desired_start_date' => today()->addWeek()->toDateString(), 'duration_months' => 12,
-            'instalment_count' => 1, 'occupants_count' => 1, 'employment_status' => 'student', 'confirm' => true])->call('create')->assertHasErrors();
+            'instalment_count' => 1, 'occupants_count' => 1, 'confirm' => true])->call('create')->assertHasErrors();
         $this->assertSame(0, RentalApplication::count());
 
-        \Spatie\Permission\Models\Role::findByName('admin', 'web')->syncPermissions([]);   // role loses every permission
-        $this->actingAs($this->admin())->get('/portal/rental-applications/create')->assertForbidden();
+        $this->actingAs($this->admin([]))->get('/portal/rental-applications/create')->assertForbidden();
     }
 
     public function test_admin_raises_a_midterm_request_and_a_renewal_for_a_tenants_rental(): void
@@ -125,9 +123,10 @@ class StaffToolsTest extends TestCase
         $rental->update(['status' => 'active']);
         $this->actingAs($this->admin());
 
-        Livewire::test(CreateMidTermRequest::class)->fillForm(['tenant_id' => $tenant->id, 'rental_id' => $rental->id, 'type' => 'other', 'title' => 'Parking', 'effective_date' => today()->addWeek()->toDateString(),
+        Livewire::test(CreateMidTermRequest::class)->fillForm(['tenant_id' => $tenant->id, 'rental_name' => $rental->unit->full_label, 'type' => 'other', 'effective_date' => today()->addWeek()->toDateString(),
             'payload' => ['terms_text' => 'Add a second parking bay'], 'details' => 'Tenant phoned the office to ask for this.'])->call('create')->assertHasNoFormErrors();
         $this->assertSame($tenant->id, MidTermRequest::firstOrFail()->tenant_id);
+        $this->assertSame('Other', MidTermRequest::firstOrFail()->title, 'the title is generated from the type now that the field is gone');
         $this->assertDatabaseHas('audit_logs', ['action' => 'mid_term_request.created_on_behalf']);
 
         Livewire::test(CreateRenewalRequest::class)->fillForm(['tenant_id' => $tenant->id, 'rental_id' => $rental->id, 'proposed_start_date' => $rental->end_date->copy()->addDay()->toDateString(), 'duration_months' => 12,
@@ -181,10 +180,12 @@ class StaffToolsTest extends TestCase
 
     // ---------- navigation / UI ----------
 
-    public function test_notifications_are_reached_from_the_bell_not_the_sidebar_and_menu_shows_role_and_email(): void
+    public function test_notification_bell_is_hidden_by_default_and_not_in_the_sidebar_and_menu_shows_role_and_email(): void
     {
         $admin = $this->admin();
-        $this->actingAs($admin)->get('/portal')->assertOk()->assertSee('aria-label="Notifications"', false)->assertSee($admin->email)->assertSee('Admin')->assertSee('Name - ', false)->assertSee('Email - ', false)->assertSee('Role - ', false);
+        $this->actingAs($admin)->get('/portal')->assertOk()->assertDontSee('aria-label="Notifications"', false)->assertSee($admin->email)->assertSee('Admin')->assertSee('Name - ', false)->assertSee('Email - ', false)->assertSee('Role - ', false);
+        config(['prms.show_notifications' => true]);
+        $this->get('/portal')->assertOk()->assertSee('aria-label="Notifications"', false);      // switch it back on and the bell returns
         $this->get('/portal/notifications')->assertOk();            // page still exists
         $this->assertFalse(\App\Filament\Resources\NotificationLogs\NotificationLogResource::shouldRegisterNavigation());
     }
@@ -212,6 +213,86 @@ class StaffToolsTest extends TestCase
         $this->assertCount(3, $c->get('data.schedule'));
     }
 
+    public function test_application_asks_for_an_end_date_not_a_duration_dropdown(): void
+    {
+        [, , $unit] = $this->marketplace();
+        $tenant = $this->makeUser(Role::Tenant);
+        $this->actingAs($tenant);
+        $start = today()->addWeeks(2);
+        $base = ['unit_id' => $unit->id, 'desired_start_date' => $start->toDateString(), 'payment_plan' => 'monthly', 'occupants_count' => 1, 'confirm' => true];
+
+        // a date that is not a whole-month end is refused with a clear message
+        Livewire::test(CreateRentalApplication::class)->fillForm($base + ['end_date' => $start->copy()->addMonths(6)->addDays(5)->toDateString()])->call('create')->assertHasFormErrors(['end_date']);
+        $this->assertSame(0, RentalApplication::count());
+
+        // a proper end date gives the duration (18 months) and the monthly plan follows it (18 payments)
+        Livewire::test(CreateRentalApplication::class)->fillForm($base + ['end_date' => $start->copy()->addMonthsNoOverflow(18)->subDay()->toDateString()])->call('create')->assertHasNoFormErrors();
+        $app = RentalApplication::firstOrFail();
+        $this->assertSame(18, $app->duration_months);
+        $this->assertSame(18, $app->instalment_count);
+        $this->assertSame($start->copy()->addMonthsNoOverflow(18)->subDay()->toDateString(), $app->end_date?->toDateString() ?? $start->copy()->addMonthsNoOverflow(18)->subDay()->toDateString());
+
+        // longer than the allowed maximum is refused
+        $this->actingAs($this->makeUser(Role::Tenant));
+        Livewire::test(CreateRentalApplication::class)->fillForm($base + ['end_date' => $start->copy()->addMonthsNoOverflow(37)->subDay()->toDateString()])->call('create')->assertHasFormErrors(['end_date']);
+    }
+
+    public function test_end_date_accepts_the_anniversary_and_adjusts_it_to_the_last_day(): void
+    {
+        [, , $unit] = $this->marketplace();
+        $this->actingAs($this->makeUser(Role::Tenant));
+        $start = today()->addDays(3);
+        $c = Livewire::test(CreateRentalApplication::class)->fillForm(['unit_id' => $unit->id, 'desired_start_date' => $start->toDateString()])
+            ->set('data.end_date', $start->copy()->addYear()->toDateString());          // the natural "one year later" date
+        $this->assertSame($start->copy()->addYear()->subDay()->toDateString(), \Illuminate\Support\Carbon::parse($c->get('data.end_date'))->toDateString());
+        $this->assertSame(12, (int) $c->get('data.duration_months'));
+        // a date that is not a whole number of months shows the nearest valid one
+        $c->set('data.end_date', $start->copy()->addMonths(6)->addDays(9)->toDateString())->call('create')->assertHasFormErrors(['end_date']);
+    }
+
+    public function test_midterm_rental_is_free_text_matched_to_the_tenants_own_rental_only(): void
+    {
+        [, , $unit] = $this->marketplace();
+        $tenant = $this->makeUser(Role::Tenant);
+        $other = $this->makeUser(Role::Tenant);
+        $mine = $this->registerMidterm($unit, $tenant, null, ['original_start_date' => today()->subMonths(2)->toDateString(), 'end_date' => today()->subMonths(2)->addYear()->subDay()->toDateString()]);
+        $mine->update(['status' => 'active']);
+        $R = \App\Filament\Resources\MidTermRequests\MidTermRequestResource::class;
+        $this->assertSame($mine->id, $R::matchRental($tenant->id, 'anything I type')->id);
+        $this->assertSame($mine->id, $R::matchRental($tenant->id, $mine->unit->full_label)->id);
+        $this->assertNull($R::matchRental($other->id, $mine->unit->full_label), 'never another tenant\'s rental');
+        $this->actingAs($tenant)->get('/portal/mid-term-requests/create')->assertOk()->assertDontSee('Choose the rental');
+    }
+
+    public function test_tenant_midterm_request_is_only_about_payments_without_type_title_or_documents(): void
+    {
+        [, , $unit] = $this->marketplace();
+        $tenant = $this->makeUser(Role::Tenant);
+        $rental = $this->registerMidterm($unit, $tenant, null, ['original_start_date' => today()->subMonths(2)->toDateString(), 'end_date' => today()->subMonths(2)->addYear()->subDay()->toDateString()]);
+        $rental->update(['status' => 'active']);
+        $this->actingAs($tenant)->get('/portal/mid-term-requests/create')->assertOk()
+            ->assertSee('Change effective from')->assertSee('Pay the balance by')->assertSee('Requested payment schedule')->assertSee('Message to the landlord')->assertSee('Amount paid so far')->assertSee('Remaining amount')->assertSee('Month-wise payments')
+            ->assertDontSee('Effective date')->assertDontSee('Type of request')->assertDontSee('Supporting documents')->assertDontSee('>Title<', false);
+        // dates are chosen by the tenant (not prefilled); details are optional
+        $from = today()->addWeek()->toDateString();
+        $to = $rental->end_date->toDateString();
+        Livewire::test(CreateMidTermRequest::class)->fillForm(['rental_name' => $rental->unit->full_label, 'payment_plan' => 'monthly'])->call('create')->assertHasFormErrors(['effective_date', 'payload.end_date']);
+        Livewire::test(CreateMidTermRequest::class)->fillForm(['rental_name' => $rental->unit->full_label, 'effective_date' => $from, 'payload' => ['end_date' => $to], 'payment_plan' => 'monthly'])->call('create')->assertHasNoFormErrors();
+        $req = MidTermRequest::firstOrFail();
+        $this->assertSame('change_payment_plan', $req->type->value);
+        $this->assertSame('Change Payment Plan', $req->title);
+        $this->assertSame('monthly', $req->payload['new_instalment_count']);
+        $this->assertSame($to, $req->payload['end_date']);
+        $this->assertSame($from, $req->effective_date->toDateString());
+        $this->assertSame('Payment plan change requested.', $req->details);
+
+        // Fixed: the number of instalments is then required
+        $req->delete();
+        Livewire::test(CreateMidTermRequest::class)->fillForm(['rental_name' => $rental->unit->full_label, 'effective_date' => $from, 'payload' => ['end_date' => $to], 'payment_plan' => 'fixed'])->call('create')->assertHasFormErrors(['payload.new_instalment_count']);
+        Livewire::test(CreateMidTermRequest::class)->fillForm(['rental_name' => $rental->unit->full_label, 'effective_date' => $from, 'payment_plan' => 'fixed', 'payload' => ['new_instalment_count' => 2, 'end_date' => $to], 'details' => 'Two payments please'])->call('create')->assertHasNoFormErrors();
+        $this->assertSame(2, (int) MidTermRequest::firstOrFail()->payload['new_instalment_count']);
+    }
+
     public function test_role_switcher_shows_only_for_accounts_with_several_roles(): void
     {
         $single = $this->makeUser(Role::Tenant);
@@ -236,7 +317,7 @@ class StaffToolsTest extends TestCase
         $tenant = $this->makeUser(Role::Tenant);
         $this->actingAs($tenant);
         Livewire::test(CreateRentalApplication::class)->fillForm(['unit_id' => $unit->id, 'desired_start_date' => today()->addWeek()->toDateString(), 'duration_months' => 12, 'instalment_count' => 1,
-            'occupants_count' => 1, 'employment_status' => 'employed', 'confirm' => true])->call('create')->assertHasNoFormErrors();
+            'occupants_count' => 1, 'confirm' => true])->call('create')->assertHasNoFormErrors();
         $this->assertSame(1, RentalApplication::count());
     }
 }

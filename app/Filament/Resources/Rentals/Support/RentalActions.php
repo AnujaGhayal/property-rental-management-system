@@ -7,14 +7,10 @@ use App\Models\Rental;
 use App\Services\AttachmentService;
 use App\Services\RentalLifecycleService;
 use App\Support\Audit;
-use Carbon\Carbon;
 use Filament\Actions\Action;
-use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\FileUpload;
-use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\ValidationException;
 
 /** Staff row / header actions on rentals. All of them go through RentalLifecycleService / AttachmentService. */
 final class RentalActions
@@ -35,19 +31,16 @@ final class RentalActions
                     Notification::make()->success()->title('Deposit marked as received')->send();
                 }),
 
-            Action::make('confirmMoveIn')->label('Confirm move-in')->icon('heroicon-o-key')->color('info')
-                ->visible(fn (Rental $r) => $staff($r) && ! $r->move_in_confirmed_at && in_array($r->status, [RentalStatus::PendingStart, RentalStatus::Active], true))
-                ->requiresConfirmation()
-                ->action(function (Rental $r) use ($staff) {
-                    abort_unless($staff($r), 403);
-                    app(RentalLifecycleService::class)->confirmMoveIn($r, auth()->user());
-                    Notification::make()->success()->title('Move-in confirmed')->send();
-                }),
-
             Action::make('uploadAgreement')->label('Upload agreement document')->icon('heroicon-o-arrow-up-tray')->color('warning')
-                ->visible(fn (Rental $r) => $staff($r) && $r->status !== RentalStatus::Cancelled)
+                ->visible(function (Rental $r) use ($staff) {
+                    $agreement = $r->currentAgreement();
+
+                    return $staff($r) && $r->status !== RentalStatus::Cancelled && $agreement
+                        && ! $agreement->attachments()->where('collection', 'agreement')->exists();
+                })
                 ->schema([
-                    FileUpload::make('files')->label('Signed agreement (PDF / scan)')->required()->multiple()->maxFiles(5)
+                    FileUpload::make('files')->label('Signed agreement (PDF / scan)')->required()
+                        ->storeFiles(false)
                         ->disk('private')->visibility('private')->directory('agreements')
                         ->acceptedFileTypes(['application/pdf', 'image/jpeg', 'image/png', 'image/webp'])->maxSize(10240),
                 ])
@@ -59,34 +52,32 @@ final class RentalActions
 
                         return;
                     }
-                    app(AttachmentService::class)->attachStored($agreement, $data['files'], 'agreement', auth()->user());
+                    if ($agreement->attachments()->where('collection', 'agreement')->exists()) {
+                        Notification::make()->warning()->title('An agreement document is already uploaded')->body('Only one agreement document can be uploaded for this agreement.')->send();
+
+                        return;
+                    }
+                    $files = array_values(array_filter(\Illuminate\Support\Arr::wrap($data['files'] ?? null), fn ($file) => $file instanceof \Illuminate\Http\UploadedFile));   // one file or a list; (array) on a file object would break it
+                    if ($files === []) {
+                        Notification::make()->danger()->title('Upload failed')->body('Choose at least one agreement file and try again.')->send();
+
+                        return;
+                    }
+                    try {
+                        foreach ($files as $file) {
+                            app(AttachmentService::class)->store($agreement, $file, 'agreement', auth()->user(), $file->getClientOriginalName());
+                        }
+                    } catch (\Throwable $exception) {
+                        report($exception);
+                        Notification::make()->danger()->title('Agreement upload failed')->body('The document could not be saved. Please try again.')->send();
+
+                        return;
+                    }
                     if ($r->agreement_document_missing) $r->update(['agreement_document_missing' => false]);
-                    Audit::log('rental.agreement_document_uploaded', $r, null, ['agreement_id' => $agreement->id, 'files' => count((array) $data['files'])]);
-                    Notification::make()->success()->title('Agreement document uploaded')->send();
+                    Audit::log('rental.agreement_document_uploaded', $r, null, ['agreement_id' => $agreement->id, 'files' => count($files)]);
+                    Notification::make()->success()->title('Agreement document uploaded')->body('The document was attached to '.$agreement->reference.'.')->send();
                 }),
 
-            Action::make('terminate')->label('Terminate early')->icon('heroicon-o-x-circle')->color('danger')
-                ->visible(fn (Rental $r) => $staff($r) && auth()->user()?->isStaff() && in_array($r->status, [RentalStatus::PendingStart, RentalStatus::Active], true))
-                ->requiresConfirmation()->modalHeading('Terminate this rental early?')
-                ->modalDescription('Future instalments after the effective date are cancelled and the unit is released after that date. This is recorded in the audit log.')
-                ->schema(fn (Rental $r) => [
-                    DatePicker::make('effective_date')->label('Effective date')->required()->native(false)->default(today())
-                        ->minDate($r->start_date)->maxDate($r->end_date)->displayFormat('d M Y'),
-                    Textarea::make('reason')->required()->minLength(5)->maxLength(1000)->rows(3),
-                ])
-                ->action(function (Rental $r, array $data) use ($staff) {
-                    abort_unless($staff($r) && auth()->user()?->isStaff(), 403);
-                    try {
-                        $eff = Carbon::parse($data['effective_date'])->startOfDay();
-                        if ($eff->lt($r->start_date) || $eff->gt($r->end_date)) {
-                            throw ValidationException::withMessages(['effective_date' => 'The effective date must fall within the agreement period.']);
-                        }
-                        app(RentalLifecycleService::class)->terminate($r, $eff, auth()->user(), trim($data['reason']));
-                        Notification::make()->success()->title('Rental terminated')->send();
-                    } catch (ValidationException $e) {
-                        \App\Filament\Support\ToolsKit::notifyInvalid($e);
-                    }
-                }),
         ];
     }
 }

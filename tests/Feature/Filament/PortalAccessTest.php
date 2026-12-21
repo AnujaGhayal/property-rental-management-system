@@ -74,7 +74,7 @@ class PortalAccessTest extends TestCase
         Livewire::test(LandlordStats::class)->assertSee('My properties');
         $stats = (new \ReflectionMethod(LandlordStats::class, 'getStats'))->invoke(app(LandlordStats::class));
         $this->assertSame(1, $stats[0]->getValue()); // only landlord 1's property
-        $this->assertSame(1, $stats[2]->getValue()); // one unit
+        $this->assertSame(1, $stats[1]->getValue()); // one unit
         $this->actingAs($this->super);
         $stats = (new \ReflectionMethod(SuperadminStats::class, 'getStats'))->invoke(app(SuperadminStats::class));
         $this->assertSame(2, $stats[4]->getValue()); // both properties
@@ -107,8 +107,6 @@ class PortalAccessTest extends TestCase
 
     public function test_admin_without_permissions_sees_empty_scoped_lists(): void
     {
-        \Spatie\Permission\Models\Role::findByName('admin', 'web')->syncPermissions([]);
-        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
         $bare = $this->admin([]);
         $this->actingAs($bare)->get('/portal/instalments')->assertForbidden();
         $this->actingAs($bare)->get('/portal/payments')->assertForbidden();
@@ -161,7 +159,9 @@ class PortalAccessTest extends TestCase
         $reserved = $this->makeUnit($this->makeProperty($l), ['status' => \App\Enums\UnitStatus::Reserved]);
         $this->actingAs($this->t1);
         Livewire::test(BrowseUnits::class)->assertCanSeeTableRecords([$availableUnit])->assertCanNotSeeTableRecords([$hiddenUnit, $reserved])
-            ->filterTable('furnishing', 'furnished')->assertCanNotSeeTableRecords([$availableUnit]);
+            ->assertTableFilterExists('city')->assertTableFilterExists('property_type')->assertTableFilterExists('bedrooms')->assertTableFilterExists('rent');
+        $t = Livewire::test(BrowseUnits::class)->instance()->getTable();
+        foreach (['furnishing', 'bathrooms', 'available'] as $gone) $this->assertNull($t->getFilter($gone), "$gone filter should be removed");
         Livewire::test(BrowseUnits::class)->filterTable('rent', ['min' => 100000, 'max' => 130000])->assertCanSeeTableRecords([$availableUnit])
             ->filterTable('rent', ['min' => 500000, 'max' => null])->assertCanNotSeeTableRecords([$availableUnit]);
         Livewire::test(BrowseUnits::class)->searchTable($availableUnit->property->name)->assertCanSeeTableRecords([$availableUnit])

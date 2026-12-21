@@ -8,6 +8,8 @@ use App\Filament\Resources\ApprovalRequests\Pages\ListApprovalRequests;
 use App\Filament\Support\Service;
 use App\Filament\Support\Viewer;
 use App\Models\ApprovalRequest;
+use App\Models\PropertySubmission;
+use App\Models\User;
 use App\Services\ApprovalService;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -41,7 +43,26 @@ class ApprovalRequestResource extends Resource
         $q = parent::getEloquentQuery();
         if (! $u) return $q->whereRaw('1 = 0');
         if (Viewer::can('approvals.intervene')) return $q;
-        return $q->where(fn ($w) => $w->where('approver_id', $u->id)->orWhere('requested_by', $u->id));
+
+        return $q->where(function (Builder $visible) use ($u): void {
+            $visible->where('requested_by', $u->id)
+                ->orWhere(function (Builder $assigned) use ($u): void {
+                    $assigned->where('approver_id', $u->id);
+                    if (! $u->isAdmin()) return;
+
+                    $adminReviewTypes = [ApprovalType::LandlordVerification->value, ApprovalType::PropertyVerification->value, ApprovalType::PropertySubmission->value];
+                    $permittedTypes = collect([ApprovalType::LandlordVerification, ApprovalType::PropertyVerification, ApprovalType::PropertySubmission])
+                        ->filter(fn (ApprovalType $type) => $u->can((string) $type->reviewPermission()))
+                        ->map(fn (ApprovalType $type) => $type->value)->all();
+
+                    $assigned->where(function (Builder $allowed) use ($u, $adminReviewTypes, $permittedTypes): void {
+                        $allowed->whereNotIn('type', $adminReviewTypes);
+                        if ($permittedTypes !== []) $allowed->orWhereIn('type', $permittedTypes);
+                        $allowed->orWhere(fn (Builder $landlordStage) => $landlordStage->where('type', ApprovalType::PropertySubmission->value)
+                            ->whereDoesntHaveMorph('subject', [PropertySubmission::class], fn (Builder $subject) => $subject->whereHas('attachments', fn (Builder $attachments) => $attachments->where('collection', 'title_deed'))));
+                    });
+                });
+        });
     }
 
     public static function getNavigationBadge(): ?string
@@ -54,7 +75,7 @@ class ApprovalRequestResource extends Resource
 
     public static function myPendingQuery(): Builder
     {
-        return ApprovalRequest::query()->where('approver_id', auth()->id())->where('status', ApprovalStatus::Pending->value)->where('expires_at', '>', now());
+        return static::getEloquentQuery()->where('approver_id', auth()->id())->where('status', ApprovalStatus::Pending->value)->where('expires_at', '>', now());
     }
 
     public static function table(Table $table): Table
@@ -68,7 +89,9 @@ class ApprovalRequestResource extends Resource
                     ->description(fn (ApprovalRequest $r) => $r->subject ? class_basename($r->subject_type).' #'.$r->subject_id : null),
                 TextColumn::make('requester.name')->label('Requester')->placeholder('System'),
                 TextColumn::make('approver.name')->label('Approver'),
-                TextColumn::make('status')->badge()->sortable(),
+                TextColumn::make('status')->badge()
+                    ->formatStateUsing(fn (ApprovalStatus $state, ApprovalRequest $record) => static::statusLabel($record))
+                    ->color(fn (ApprovalStatus $state) => $state->getColor())->sortable(),
                 TextColumn::make('expires_at')->label('Expires')->dateTime('d M Y H:i')->sortable()
                     ->color(fn (ApprovalRequest $r) => $r->status === ApprovalStatus::Pending && $r->expires_at->isPast() ? 'danger' : null),
                 TextColumn::make('delivery')->label('Notification delivery')->state(fn (ApprovalRequest $r) => $r->notifications
@@ -78,12 +101,69 @@ class ApprovalRequestResource extends Resource
             ])
             ->filters([
                 SelectFilter::make('type')->options(ApprovalType::options()),
-                SelectFilter::make('status')->options(ApprovalStatus::options()),
+                SelectFilter::make('status')->options(fn () => static::statusFilterOptions())->query(function (Builder $query, array $data) {
+                    return match ($data['value'] ?? null) {
+                        'pending_you' => $query->where(function (Builder $open) {
+                            $open->where(function (Builder $pending) {
+                                $pending->whereIn('status', [ApprovalStatus::Pending->value, ApprovalStatus::InfoRequested->value, ApprovalStatus::Counteroffered->value])
+                                    ->where('expires_at', '>', now())->where(function (Builder $who) {
+                                        $who->where('approver_id', auth()->id());
+                                        if (auth()->user()?->isStaff()) {
+                                            $who->orWhere(function (Builder $adminStage) {
+                                                $adminStage->where('type', ApprovalType::PropertySubmission->value)
+                                                    ->whereHasMorph('subject', [PropertySubmission::class], fn ($s) => $s->whereHas('attachments', fn ($a) => $a->where('collection', 'title_deed')))
+                                                    ->whereHas('approver', fn (Builder $u) => $u->whereHas('roles', fn (Builder $r) => $r->whereIn('name', ['admin', 'superadmin'])));
+                                            });
+                                        }
+                                    });
+                            });
+                            if (auth()->user()?->isStaff()) {
+                                $open->orWhere(fn (Builder $landlordAccepted) => $landlordAccepted->where('type', ApprovalType::PropertySubmission->value)->where('status', ApprovalStatus::Approved->value)
+                                    ->whereHasMorph('subject', [PropertySubmission::class], fn ($s) => $s->where('status', \App\Enums\RequestStatus::Submitted->value)->whereColumn('approval_requests.approver_id', 'property_submissions.landlord_id')));
+                            }
+                        }),
+                        'pending_landlord' => $query->whereIn('status', [ApprovalStatus::Pending->value, ApprovalStatus::InfoRequested->value, ApprovalStatus::Counteroffered->value])->where('expires_at', '>', now())->where('approver_id', '!=', auth()->id())->whereHas('approver', fn (Builder $q) => $q->role(\App\Enums\Role::Landlord->value)),
+                        'pending_admin' => $query->where(function (Builder $q) {
+                            $q->where(fn (Builder $pending) => $pending->whereIn('status', [ApprovalStatus::Pending->value, ApprovalStatus::InfoRequested->value, ApprovalStatus::Counteroffered->value])->where('expires_at', '>', now())->where('approver_id', '!=', auth()->id())->whereHas('approver', fn (Builder $user) => $user->role([\App\Enums\Role::Admin->value, \App\Enums\Role::Superadmin->value])))
+                                ->orWhere(fn (Builder $landlordAccepted) => $landlordAccepted->where('type', ApprovalType::PropertySubmission->value)->where('status', ApprovalStatus::Approved->value)->whereHasMorph('subject', [PropertySubmission::class], fn ($s) => $s->where('status', \App\Enums\RequestStatus::Submitted->value)->whereColumn('approval_requests.approver_id', 'property_submissions.landlord_id')));
+                        }),
+                        'accepted' => $query->where(function (Builder $q) {
+                            $q->where(function (Builder $approved) {
+                                $approved->where('status', ApprovalStatus::Approved->value)->where(function (Builder $approval) {
+                                    $approval->where('type', '!=', ApprovalType::PropertySubmission->value)->orWhereHasMorph('subject', [PropertySubmission::class], fn ($s) => $s->where('status', \App\Enums\RequestStatus::Accepted->value));
+                                });
+                            });
+                            $q->orWhere(fn (Builder $cancelled) => $cancelled->where('status', ApprovalStatus::Cancelled->value)->whereExists(function ($winner) {
+                                $winner->selectRaw('1')->from('approval_requests as decided_approval')
+                                    ->whereColumn('decided_approval.subject_type', 'approval_requests.subject_type')
+                                    ->whereColumn('decided_approval.subject_id', 'approval_requests.subject_id')
+                                    ->whereColumn('decided_approval.type', 'approval_requests.type')
+                                    ->where('decided_approval.status', ApprovalStatus::Approved->value);
+                            }));
+                        }),
+                        'rejected' => $query->where(function (Builder $q) {
+                            $q->where('status', ApprovalStatus::Rejected->value)->orWhereHasMorph('subject', [PropertySubmission::class], fn ($s) => $s->where('status', \App\Enums\RequestStatus::Rejected->value));
+                            $q->orWhere(fn (Builder $cancelled) => $cancelled->where('status', ApprovalStatus::Cancelled->value)->whereExists(function ($winner) {
+                                $winner->selectRaw('1')->from('approval_requests as decided_approval')
+                                    ->whereColumn('decided_approval.subject_type', 'approval_requests.subject_type')
+                                    ->whereColumn('decided_approval.subject_id', 'approval_requests.subject_id')
+                                    ->whereColumn('decided_approval.type', 'approval_requests.type')
+                                    ->where('decided_approval.status', ApprovalStatus::Rejected->value);
+                            }));
+                        }),
+                        'expired' => $query->where(function (Builder $q) {
+                            $q->where('status', ApprovalStatus::Expired->value)
+                                ->orWhere(fn (Builder $pending) => $pending->whereIn('status', [ApprovalStatus::Pending->value, ApprovalStatus::InfoRequested->value, ApprovalStatus::Counteroffered->value])->where('expires_at', '<=', now()));
+                        }),
+                        default => $query,
+                    };
+                }),
             ])
             ->recordActions([
                 Action::make('review')->label('Review & decide')->icon('heroicon-o-check-badge')->color('primary')
-                    ->visible(fn (ApprovalRequest $r) => $r->approver_id === auth()->id() && $r->isPending())
+                    ->visible(fn (ApprovalRequest $r) => ($r->approver_id === auth()->id() && $r->isPending()) || \App\Filament\Support\ApprovalActions::canReviewAdminProperty($r))
                     ->url(fn (ApprovalRequest $r) => route('approvals.show', $r)),
+                \App\Filament\Support\ApprovalActions::adminPropertyReview(),
                 Action::make('resend')->label('Resend notification')->icon('heroicon-o-paper-airplane')->color('gray')
                     ->visible(fn (ApprovalRequest $r) => $r->status === ApprovalStatus::Pending && auth()->user()?->can('resend', $r))
                     ->requiresConfirmation()->modalDescription('A new secure link will be sent to the approver.')
@@ -98,13 +178,14 @@ class ApprovalRequestResource extends Resource
     {
         return Action::make('intervene')->label('Intervene')->icon('heroicon-o-hand-raised')->color('danger')
             ->visible(fn (ApprovalRequest $r) => $r->status === ApprovalStatus::Pending && $r->type !== ApprovalType::AgreementSigning
-                && $r->approver_id !== auth()->id() && Viewer::can('approvals.intervene'))
+                && ! ($r->type === ApprovalType::PropertySubmission && $r->approver?->holdsRole(\App\Enums\Role::Landlord))
+                && $r->approver_id !== auth()->id() && Viewer::can('approvals.intervene') && ! \App\Filament\Support\ApprovalActions::canReviewAdminProperty($r))
             ->modalHeading('Intervene on behalf of the approver')
             ->modalDescription('You are deciding in place of the named approver. The reason is stored in the audit log and shown to the parties.')
             ->schema([
-                Select::make('decision')->label('Decision')->required()->options(['approved' => 'Approve', 'rejected' => 'Reject', 'info_requested' => 'Request more information'])->live(),
+                Select::make('decision')->label('Decision')->required()->options(['approved' => 'Approve', 'rejected' => 'Reject'])->live(),
                 Textarea::make('comment')->label('Comment to the requester')->rows(3)->maxLength(2000)
-                    ->required(fn (Get $get) => in_array($get('decision'), ['rejected', 'info_requested'], true))->minLength(5),
+                    ->required(fn (Get $get) => $get('decision') === 'rejected')->minLength(5),
                 Textarea::make('reason')->label('Reason for intervening')->required()->minLength(5)->maxLength(2000)->rows(3),
             ])
             ->modalSubmitActionLabel('Record decision')
@@ -116,5 +197,43 @@ class ApprovalRequestResource extends Resource
     public static function getPages(): array
     {
         return ['index' => ListApprovalRequests::route('/')];
+    }
+
+    public static function statusLabel(ApprovalRequest $approval): string
+    {
+        $landlordStep = $approval->type === ApprovalType::PropertySubmission
+            && $approval->subject instanceof PropertySubmission
+            && (int) $approval->approver_id === (int) $approval->subject->landlord_id;
+
+        if ($approval->subject instanceof PropertySubmission && $approval->subject->status === \App\Enums\RequestStatus::Rejected) return 'Rejected';
+        if ($approval->subject instanceof PropertySubmission && $approval->subject->status === \App\Enums\RequestStatus::Accepted) return 'Accepted';
+
+        return match ($approval->status) {
+            ApprovalStatus::Pending, ApprovalStatus::InfoRequested, ApprovalStatus::Counteroffered => $approval->expires_at->isPast() ? 'Expired' : ($approval->approver_id === auth()->id() || \App\Filament\Support\ApprovalActions::canReviewAdminProperty($approval) ? 'Pending from you' : ($approval->approver?->holdsRole(\App\Enums\Role::Landlord) ? 'Pending from landlord' : 'Pending from admin')),
+            ApprovalStatus::Approved => $landlordStep ? (auth()->user()?->isStaff() ? 'Pending from you' : 'Pending from admin') : 'Accepted',
+            ApprovalStatus::Rejected => 'Rejected',
+            ApprovalStatus::Expired => 'Expired',
+            ApprovalStatus::Cancelled => static::cancelledDecisionLabel($approval),
+        };
+    }
+
+    public static function statusFilterOptions(): array
+    {
+        $pending = match (true) {
+            Viewer::is('landlord') => ['pending_you' => 'Pending from you', 'pending_admin' => 'Pending from admin'],
+            Viewer::is('tenant') => ['pending_landlord' => 'Pending from landlord', 'pending_admin' => 'Pending from admin'],
+            Viewer::is('staff') => ['pending_you' => 'Pending from you', 'pending_landlord' => 'Pending from landlord'],
+            default => ['pending_you' => 'Pending from you', 'pending_landlord' => 'Pending from landlord', 'pending_admin' => 'Pending from admin'],
+        };
+
+        return $pending + ['accepted' => 'Accepted', 'rejected' => 'Rejected', 'expired' => 'Expired'];
+    }
+
+    private static function cancelledDecisionLabel(ApprovalRequest $approval): string
+    {
+        $decision = ApprovalRequest::query()->where('subject_type', $approval->subject_type)->where('subject_id', $approval->subject_id)->where('type', $approval->type->value)
+            ->whereIn('status', [ApprovalStatus::Approved->value, ApprovalStatus::Rejected->value])->latest('id')->value('status');
+
+        return $decision === ApprovalStatus::Approved->value ? 'Accepted' : ($decision === ApprovalStatus::Rejected->value ? 'Rejected' : 'Expired');
     }
 }

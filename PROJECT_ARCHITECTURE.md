@@ -28,10 +28,10 @@ Exactly four roles (`App\Enums\Role`); one account may hold several of them (e.g
 No passwords. Registration and login both end in an OTP check (`OtpAuthController`). Codes: 6 digits, bcrypt-hashed, 10-minute expiry (setting), 5 attempts, single use, 60 s resend cooldown, 5 codes/hour/identifier, plus route throttles. Successful verification marks the contact verified. Sessions are regenerated on login, invalidated on logout. Login never reveals whether an account exists.
 
 ## Approval flow
-`ApprovalService::request()` stores an `approval_requests` row (token stored only as SHA-256) and notifies the approver (email/SMS per preference + in-app) with a link to `/approvals/t/{token}`. The page requires login; the approver asks for an OTP (purpose `approval`, bound to that approval id), enters it with the decision and comment. `decide()` re-checks identity, expiry, status, comment rules and OTP inside a transaction, then calls the domain handler. Admin/Superadmin can *intervene* with a mandatory reason (never for agreement signing). Verification requests go to every Admin; the first decision cancels the siblings.
+`ApprovalService::request()` stores an `approval_requests` row (token stored only as SHA-256) and notifies the approver (e-mail + in-app; SMS only if enabled) with a link to `/approvals/t/{token}`. The page requires login; the approver asks for an OTP (purpose `approval`, bound to that approval id), enters it with the decision and comment. `decide()` re-checks identity, expiry, status, comment rules and OTP inside a transaction, then calls the domain handler. Admin/Superadmin can *intervene* with a mandatory reason (never for agreement signing). Verification requests go to every Admin; the first decision cancels the siblings.
 
 ## Workflows
-* **Midterm** (registration of an existing contract): `RentalService::registerMidterm` – derives landlord/property/building from the unit, validates whole-month dates, explicit schedule vs agreed total, overlap/duplicate, imports paid history as payments, stores a locked agreement record (flagged if the document is missing).
+* **Midterm** (registration of an existing contract): `RentalService::registerMidterm` – derives landlord and property from the unit, validates whole-month dates, explicit schedule vs agreed total, overlap/duplicate, imports paid history as payments, stores a locked agreement record (flagged if the document is missing).
 * **New Rental**: apply (row-locked, reserves unit) → landlord approval → rental + schedule + agreement → both parties sign through the approval page → deposit + start date activate the rental.
 * **Renewal**: tenant request → approve / reject / info / counter-offer → *new* linked rental + renewal agreement (parent = previous agreement) → signatures. Previous rental/agreement untouched.
 * **Mid-term Request**: validated against rental status/dates at submission *and* approval → amendment agreement version → signatures → `AmendmentApplier` applies occupant/rent/plan/termination changes; parent version becomes `superseded`.
@@ -42,6 +42,7 @@ No passwords. Registration and login both end in an OTP check (`OtpAuthControlle
 Private disk (`storage/app/private/uploads`), never web-served. `GET /attachments/{id}` authorises through `AttachmentPolicy`, which delegates to the policy of the owning record. Uploads are restricted by type/size in the forms.
 
 ## Extensibility notes / honest limits
+* **SMS is switched off** (`PRMS_SMS_ENABLED=false`, `config('prms.sms_enabled')`): login/registration use e-mail only, `User::routeFor('sms')` returns null so notifications fall back to e-mail, the profile offers e-mail only; the phone number stays as an optional contact detail. All SMS code remains for re-enabling.
 * Real SMS: `TwilioSmsDriver` is implemented but untested against the live service (no credentials here). Select with `SMS_DRIVER=twilio`.
 * No real payment gateway, no certified e-signature provider (signature = recorded acknowledgement + OTP; the UI says so).
 * Queues run synchronously (`QUEUE_CONNECTION=sync`); switch to a worker for production mail volume.

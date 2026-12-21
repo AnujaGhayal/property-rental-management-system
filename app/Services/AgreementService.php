@@ -19,7 +19,7 @@ class AgreementService
 {
     public const DEFAULT_BODY = <<<'HTML'
 <h2 style="text-align:center">TENANCY AGREEMENT</h2>
-<p style="text-align:center">Reference {{reference}} · Version {{version}} · Dated {{date}}</p>
+<p style="text-align:center">Reference {{reference}} · Dated {{date}}</p>
 <p><strong>Landlord:</strong> {{landlord_name}}<br><strong>Tenant:</strong> {{tenant_name}}</p>
 <p><strong>Premises:</strong> {{unit}} ({{property_name}}, {{property_address}})</p>
 <h3>1. Term</h3><p>The tenancy runs from <strong>{{start_date}}</strong> to <strong>{{end_date}}</strong> ({{duration}}).</p>
@@ -37,7 +37,7 @@ HTML;
     /** Build a new agreement version (draft). Never modifies an existing one. */
     public function generate(Rental $rental, string $kind = 'original', ?Agreement $parent = null, array $extraTerms = [], ?string $amendmentSummary = null, ?User $by = null): Agreement
     {
-        $rental->loadMissing(['unit.building', 'property', 'landlord', 'tenant', 'occupants']);
+        $rental->loadMissing(['unit.property', 'property', 'landlord', 'tenant', 'occupants']);
         $instalments = $rental->instalments()->where('status', '!=', 'cancelled')->get();
         $terms = array_merge([
             'landlord' => ['id' => $rental->landlord_id, 'name' => $rental->landlord->name],
@@ -77,7 +77,7 @@ HTML;
         $occ = $t['occupants'] ? '<ul>'.collect($t['occupants'])->map(fn ($o) => '<li>'.e($o['name']).' ('.e($o['relationship']).')</li>')->implode('').'</ul>' : '<p>Tenant only.</p>';
         $contract = Money::format(Money::fromCents(collect($t['instalments'])->sum(fn ($i) => Money::toCents($i['amount']))), $cur);
         $map = [
-            'reference' => e($a->reference), 'version' => (string) $a->version, 'date' => now()->format('d M Y'),
+            'reference' => e($a->reference), 'date' => now()->format('d M Y'),
             'landlord_name' => e($t['landlord']['name']), 'tenant_name' => e($t['tenant']['name']), 'unit' => e($t['unit']), 'property_name' => e($t['property']),
             'property_address' => e($rental->property->address_line.', '.$rental->property->city), 'start_date' => e(\Carbon\Carbon::parse($t['start_date'])->format('d M Y')),
             'end_date' => e(\Carbon\Carbon::parse($t['end_date'])->format('d M Y')), 'duration' => e($t['duration_months'].' months'),

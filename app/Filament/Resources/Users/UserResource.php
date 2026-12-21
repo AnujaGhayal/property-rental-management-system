@@ -64,7 +64,7 @@ class UserResource extends Resource
     {
         $actor ??= auth()->user();
         if (! $actor) return [];
-        if ($actor->isSuperadmin()) return Role::values();
+        if ($actor->isSuperadmin()) return array_values(array_diff(Role::values(), [Role::Superadmin->value]));
         $roles = [];
         if ($actor->isAdmin() && $actor->can('landlords.manage')) $roles[] = Role::Landlord->value;
         if ($actor->isAdmin() && $actor->can('tenants.manage')) $roles[] = Role::Tenant->value;
@@ -75,6 +75,11 @@ class UserResource extends Resource
     public static function roleOptions(): array
     {
         return collect(static::allowedRoles())->mapWithKeys(fn ($r) => [$r => Role::from($r)->getLabel()])->all();
+    }
+
+    public static function roleFilterOptions(): array
+    {
+        return collect(Role::values())->mapWithKeys(fn ($r) => [$r => Role::from($r)->getLabel()])->all();
     }
 
     public static function getEloquentQuery(): Builder
@@ -99,81 +104,67 @@ class UserResource extends Resource
         };
 
         return $schema->components([
-            Section::make('Account')->columns(['default' => 1, 'md' => 2])->schema([
-                TextInput::make('name')->required()->maxLength(255),
+            Section::make('Account')->columns(1)->columnSpanFull()->schema([
+                TextInput::make('name')->required()->maxLength(255)->rule(new \App\Rules\PersonName, fn ($state, ?User $record) => ! $record || trim((string) $state) !== (string) $record->name),
                 Select::make('roles')->label('Roles')->required()->multiple()->native(false)->live()
                     ->options(fn () => static::roleOptions())
                     ->disabled(fn (?User $record) => $record && ($record->is(auth()->user()) || array_diff(array_map(fn ($r) => $r->value, $record->heldRoles()), static::allowedRoles()) !== []))
                     ->helperText('One person can hold several roles (e.g. Tenant and Landlord) and picks which one to use when signing in. Admins can only manage Landlord and Tenant roles; only the Superadmin can create Admin accounts.'),
-                TextInput::make('email')->email()->maxLength(255)->requiredWithout('phone')
+                TextInput::make('email')->email()->maxLength(255)
+                    ->required(fn (Get $get): bool => array_intersect((array) $get('roles'), [Role::Landlord->value, Role::Tenant->value]) !== [])
+                    ->requiredWithout('phone')
                     ->unique('users', 'email', ignoreRecord: true)->dehydrateStateUsing(fn ($state) => filled($state) ? mb_strtolower(trim($state)) : null),
                 TextInput::make('phone')->label('Phone (with country code)')->tel()->placeholder('+971501234567')->maxLength(32)->requiredWithout('email')
                     ->unique('users', 'phone', ignoreRecord: true)->rules([$phoneRule])
                     ->dehydrateStateUsing(fn ($state) => filled($state) ? preg_replace('/[\s\-()]/', '', $state) : null)
                     ->helperText('E.164 format: + then country code and number, 8–15 digits. Used for one-time sign-in codes.'),
-                Select::make('status')->options(['active' => 'Active', 'suspended' => 'Suspended'])->default('active')->required()->native(false)
-                    ->disabled(fn (?User $record) => $record !== null)
-                    ->helperText('To suspend or reactivate an existing account use the action on the account page (a reason is recorded).'),
-                Select::make('notification_preference')->label('Notification preference')->options(NotificationChannel::options())->default('email')->required()->native(false),
+                Select::make('notification_preference')->label('Notification preference')->options(config('prms.sms_enabled') ? NotificationChannel::options() : ['email' => 'E-mail'])->default('email')->required()->native(false),
                 Toggle::make('email_verified')->label('E-mail verified')->helperText('Verified contact points can receive sign-in codes and notifications.'),
                 Toggle::make('phone_verified')->label('Phone verified'),
             ]),
 
-            Section::make('Profile')->columns(['default' => 1, 'md' => 3])->collapsible()->schema([
-                DatePicker::make('profile.date_of_birth')->label('Date of birth')->maxDate(today()->subYears(16))->native(false)->displayFormat('d M Y'),
+            Section::make('Profile')->columns(1)->columnSpanFull()->collapsible()->schema([
+                DatePicker::make('profile.date_of_birth')->label('Date of birth')->maxDate(today()->subYears(16))->minDate(today()->subYears(120))->native(false)->displayFormat('d M Y'),
                 Select::make('profile.gender')->options(['male' => 'Male', 'female' => 'Female', 'other' => 'Other', 'prefer_not_to_say' => 'Prefer not to say'])->native(false),
                 TextInput::make('profile.nationality')->maxLength(80),
                 Select::make('profile.id_type')->label('ID type')->options(['emirates_id' => 'Emirates ID', 'passport' => 'Passport', 'visa' => 'Residence visa'])->native(false),
-                TextInput::make('profile.id_number')->label('ID number')->maxLength(60),
+                TextInput::make('profile.id_number')->label('ID number')->maxLength(60)->rule(new \App\Rules\EmiratesId, fn (Get $get) => $get('profile.id_type') === 'emirates_id'),
                 DatePicker::make('profile.id_expiry_date')->label('ID expiry date')->native(false)->displayFormat('d M Y'),
-                TextInput::make('profile.address_line')->label('Address')->maxLength(255)->columnSpan(['md' => 3]),
+                TextInput::make('profile.address_line')->label('Address')->maxLength(255),
                 TextInput::make('profile.city')->label('City')->maxLength(80),
                 TextInput::make('profile.country')->label('Country')->default('United Arab Emirates')->maxLength(80),
-                TextInput::make('profile.emergency_contact_name')->label('Emergency contact name')->maxLength(120),
+                TextInput::make('profile.emergency_contact_name')->label('Emergency contact name')->maxLength(120)->rule(new \App\Rules\PersonName),
                 TextInput::make('profile.emergency_contact_phone')->label('Emergency contact phone')->tel()->maxLength(32)->rules([$phoneRule])
                     ->dehydrateStateUsing(fn ($state) => filled($state) ? preg_replace('/[\s\-()]/', '', $state) : null),
             ]),
 
-            Section::make('Landlord details')->columns(['default' => 1, 'md' => 2])->visible($isLandlord)->schema([
-                Select::make('landlord.ownership_type')->label('Ownership type')->options(['individual' => 'Individual', 'company' => 'Company'])->default('individual')->required()->live()->native(false),
+            Section::make('Landlord details')->columns(1)->columnSpanFull()->visible($isLandlord)->schema([
                 Placeholder::make('verification_status')->label('Verification status')
-                    ->content(fn (?User $record) => $record?->landlordDetail?->verification_status?->getLabel() ?? 'Pending (decided after creation by a verifier)'),
-                TextInput::make('landlord.company_name')->label('Company name')->maxLength(160)
-                    ->visible(fn (Get $get) => $get('landlord.ownership_type') === 'company')->required(fn (Get $get) => $get('landlord.ownership_type') === 'company'),
-                TextInput::make('landlord.trade_license_number')->label('Trade licence number')->maxLength(80)
-                    ->visible(fn (Get $get) => $get('landlord.ownership_type') === 'company')->required(fn (Get $get) => $get('landlord.ownership_type') === 'company'),
-                DatePicker::make('landlord.trade_license_expiry')->label('Trade licence expiry')->native(false)->displayFormat('d M Y')
-                    ->visible(fn (Get $get) => $get('landlord.ownership_type') === 'company'),
-                TextInput::make('landlord.tax_registration_number')->label('Tax registration number')->maxLength(80)
-                    ->visible(fn (Get $get) => $get('landlord.ownership_type') === 'company'),
-                TextInput::make('landlord.iban')->label('IBAN')->maxLength(40)
-                    ->dehydrateStateUsing(fn ($state) => filled($state) ? strtoupper(preg_replace('/\s+/', '', $state)) : null)
-                    ->rules([fn () => function (string $a, $v, \Closure $fail) {
-                        if (filled($v) && ! preg_match('/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/', strtoupper(preg_replace('/\s+/', '', $v)))) $fail('Enter a valid IBAN (e.g. AE070331234567890123456).');
-                    }]),
+                    ->content(fn (?User $record) => $record?->landlordDetail?->verification_status?->getLabel() ?? 'Verified automatically when created by staff'),
+                TextInput::make('landlord.company_name')->label('Company name')->maxLength(160),
+                TextInput::make('landlord.trade_license_number')->label('Trade licence number')->maxLength(80),
+                DatePicker::make('landlord.trade_license_expiry')->label('Trade licence expiry')->native(false)->displayFormat('d M Y'),
+                TextInput::make('landlord.tax_registration_number')->maxLength(80),
                 TextInput::make('landlord.bank_name')->label('Bank name')->maxLength(120),
-                TextInput::make('landlord.properties_owned_estimate')->label('Approx. number of properties owned')->numeric()->minValue(0)->maxValue(100000),
-                Textarea::make('landlord.about')->label('About')->rows(3)->maxLength(3000)->columnSpanFull(),
-                Toggle::make('landlord.mark_verified')->label('Mark this landlord as verified now')->visible(fn (?User $record) => $record === null && ToolsKit::can('landlords.verify', auth()->user()))
-                    ->helperText('Use this when you have already checked their documents. Otherwise leave off and use “Verify landlord” later.')->columnSpanFull(),
-                Placeholder::make('verification_notes')->label('Latest verification note')->columnSpanFull()
+                Textarea::make('landlord.about')->label('About')->rows(3)->maxLength(3000),
+                Placeholder::make('verification_notes')->label('Latest verification note')
                     ->content(fn (?User $record) => $record?->landlordDetail?->verification_notes ?: '—')->visible(fn (?User $record) => $record !== null),
-                Placeholder::make('landlord_documents')->label('Documents on file')->columnSpanFull()->visible(fn (?User $record) => $record?->landlordDetail !== null)
+                Placeholder::make('landlord_documents')->label('Documents on file')->visible(fn (?User $record) => $record?->landlordDetail !== null)
                     ->content(fn (?User $record) => $record?->landlordDetail ? ToolsKit::attachmentLinks($record->landlordDetail->attachments) : '—'),
                 FileUpload::make('landlord.documents')->label('Add verification documents')->multiple()->maxFiles(10)
                     ->disk('private')->visibility('private')->directory('landlord-documents')
-                    ->acceptedFileTypes(['application/pdf', 'image/jpeg', 'image/png', 'image/webp'])->maxSize(10240)->columnSpanFull()
+                    ->acceptedFileTypes(['application/pdf', 'image/jpeg', 'image/png', 'image/webp'])->maxSize(10240)
+                    ->visible(fn (?User $record) => $record !== null)
                     ->helperText('Title deed, trade licence, ID copy… PDF or image, up to 10 MB each. Stored privately.'),
             ]),
-
-            Section::make('Tenant details')->columns(['default' => 1, 'md' => 2])->visible($isTenant)->schema([
+            Section::make('Tenant details')->columns(1)->columnSpanFull()->visible($isTenant)->schema([
                 TextInput::make('tenant.occupation')->maxLength(120),
                 TextInput::make('tenant.employer')->maxLength(160),
-                TextInput::make('tenant.monthly_income')->label('Monthly income')->numeric()->minValue(0)->step(0.01)->prefix(app(\App\Services\SettingsService::class)->currency()),
+                TextInput::make('tenant.monthly_income')->label('Monthly income')->numeric()->minValue(0)->step(0.01)->maxValue(9999999999.99)->rule('decimal:0,2')->prefix(app(\App\Services\SettingsService::class)->currency()),
                 TextInput::make('tenant.household_size')->label('Household size')->numeric()->integer()->minValue(1)->maxValue(30)->default(1),
-                TextInput::make('tenant.current_address')->label('Current address')->maxLength(255)->columnSpanFull(),
+                TextInput::make('tenant.current_address')->label('Current address')->maxLength(255),
                 Toggle::make('tenant.has_pets')->label('Has pets'),
-                Textarea::make('tenant.rental_history_notes')->label('Rental history notes')->rows(3)->maxLength(3000)->columnSpanFull(),
+                Textarea::make('tenant.rental_history_notes')->label('Rental history notes')->rows(3)->maxLength(3000),
             ]),
         ]);
     }
@@ -245,11 +236,9 @@ class UserResource extends Resource
                 TextColumn::make('created_at')->label('Joined')->date('d M Y')->sortable()->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
-                SelectFilter::make('role')->options(fn () => static::roleOptions())
+                SelectFilter::make('role')->options(fn () => static::roleFilterOptions())
                     ->query(fn (Builder $query, array $data) => filled($data['value']) ? $query->whereHas('roles', fn ($r) => $r->where('name', $data['value'])) : $query),
                 SelectFilter::make('status')->options(['active' => 'Active', 'suspended' => 'Suspended']),
-                SelectFilter::make('verification')->label('Landlord verification')->options(VerificationStatus::options())
-                    ->query(fn (Builder $query, array $data) => filled($data['value']) ? $query->whereHas('landlordDetail', fn ($d) => $d->where('verification_status', $data['value'])) : $query),
             ])
             ->recordActions([
                 ViewAction::make(),

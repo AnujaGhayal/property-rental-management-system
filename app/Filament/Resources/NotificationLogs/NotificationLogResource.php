@@ -86,11 +86,6 @@ class NotificationLogResource extends Resource
             ->filters([
                 TernaryFilter::make('unread')->label('Unread only')->queries(true: fn (Builder $query) => $query->where('channel', 'in_app')->whereNull('read_at'), false: fn (Builder $query) => $query, blank: fn (Builder $query) => $query)
                     ->trueLabel('Unread')->falseLabel('All')->placeholder('All'),
-                SelectFilter::make('channel')->options(['in_app' => 'In-app', 'email' => 'E-mail', 'sms' => 'SMS'])->visible($isStaff),
-                SelectFilter::make('status')->label('Delivery status')->options(['sent' => 'Sent', 'failed' => 'Failed', 'queued' => 'Queued'])->visible($isStaff),
-                SelectFilter::make('user_id')->label('User')->visible(fn () => Viewer::is('superadmin'))->searchable()
-                    ->getSearchResultsUsing(fn (string $search) => User::where('name', 'like', "%$search%")->orWhere('email', 'like', "%$search%")->limit(30)->pluck('name', 'id')->all())
-                    ->getOptionLabelUsing(fn ($value) => User::find($value)?->name),
             ])
             ->recordActions([
                 Action::make('open')->label('Open')->icon('heroicon-o-arrow-top-right-on-square')->visible(fn (NotificationLog $n) => (bool) $n->url && $n->channel === 'in_app')

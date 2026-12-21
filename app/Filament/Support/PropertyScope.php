@@ -2,13 +2,12 @@
 
 namespace App\Filament\Support;
 
-use App\Models\Building;
 use App\Models\Property;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\ValidationException;
 
-/** Which properties / buildings a user may attach children (buildings, units) to — used for form options AND server-side checks. */
+/** Which properties a user may attach units to — used for form options and server-side checks. */
 final class PropertyScope
 {
     /** Landlords: their own properties. Staff: everything when they hold $permission. Everyone else: nothing. */
@@ -32,14 +31,4 @@ final class PropertyScope
         return $p;
     }
 
-    public static function assertBuilding(?int $buildingId, Property $property, string $field = 'data.building_id'): ?Building
-    {
-        if (! $buildingId) return null;
-        $b = Building::query()->where('property_id', $property->id)->find($buildingId);
-        if (! $b) {
-            throw ValidationException::withMessages([$field => 'The building must belong to the selected property.']);
-        }
-
-        return $b;
-    }
 }

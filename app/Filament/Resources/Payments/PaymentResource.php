@@ -47,7 +47,7 @@ class PaymentResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query) => $query->with(['instalment', 'rental.unit.property', 'rental.unit.building', 'rental.tenant']))
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['instalment', 'rental.unit.property', 'rental.tenant']))
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('reference')->searchable()->copyable(),
@@ -65,13 +65,6 @@ class PaymentResource extends Resource
             ])
             ->filters([
                 SelectFilter::make('status')->options(PaymentStatus::options()),
-                SelectFilter::make('method')->options(['dummy_card' => 'Dummy card', 'dummy_bank' => 'Dummy bank', 'manual' => 'Manual']),
-                Filter::make('created')->label('Date range')->schema([DatePicker::make('from')->native(false), DatePicker::make('until')->native(false)])
-                    ->query(fn (Builder $query, array $data) => $query->when($data['from'] ?? null, fn ($query, $v) => $query->whereDate('created_at', '>=', $v))->when($data['until'] ?? null, fn ($query, $v) => $query->whereDate('created_at', '<=', $v))),
-            ])
-            ->recordActions([
-                Action::make('receipt')->label('Receipt')->icon('heroicon-o-document-arrow-down')
-                    ->visible(fn (Payment $p) => $p->status === PaymentStatus::Succeeded)->url(fn (Payment $p) => route('payments.receipt', $p), true),
             ])
             ->emptyStateHeading('No payments yet');
     }

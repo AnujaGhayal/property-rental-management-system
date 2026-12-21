@@ -60,7 +60,7 @@ class RentalApplicationService
                 'unit_id' => $unit->id, 'tenant_id' => $tenant->id, 'landlord_id' => $unit->property->owner_id,
                 'desired_start_date' => $start, 'duration_months' => $months, 'instalment_count' => $count,
                 'occupants_count' => $data['occupants_count'] ?? 1, 'has_pets' => $data['has_pets'] ?? false,
-                'employment_status' => $data['employment_status'] ?? null, 'employer' => $data['employer'] ?? null,
+                'employer' => $data['employer'] ?? null,
                 'monthly_income' => $data['monthly_income'] ?? null, 'message' => $data['message'] ?? null,
                 'status' => ApplicationStatus::Submitted,
                 'reservation_expires_at' => now()->addHours($this->settings->int('reservation_hours')),
@@ -86,9 +86,13 @@ class RentalApplicationService
 
     private function accept(RentalApplication $app, User $actor): void
     {
-        $unit = $app->unit;
+        // Lock the unit so two applications for it cannot both be accepted at the same moment.
+        $unit = Unit::whereKey($app->unit_id)->lockForUpdate()->firstOrFail();
         $start = $app->desired_start_date->copy();
         $end = $start->copy()->addMonthsNoOverflow($app->duration_months)->subDay();
+        if (Rental::overlapping($unit->id, $start, $end)->exists()) {
+            throw ValidationException::withMessages(['decision' => 'The unit is already rented during the requested period, so this application cannot be accepted.']);
+        }
         $rental = Rental::create([
             'type' => RentalType::NewRental, 'unit_id' => $unit->id, 'property_id' => $unit->property_id, 'landlord_id' => $app->landlord_id,
             'tenant_id' => $app->tenant_id, 'application_id' => $app->id, 'status' => RentalStatus::PendingAgreement,
@@ -143,7 +147,7 @@ class RentalApplicationService
     public function expireReservations(): int
     {
         $n = 0;
-        RentalApplication::whereIn('status', RentalApplication::OPEN)->where('reservation_expires_at', '<', now())->get()->each(function ($app) use (&$n) {
+        RentalApplication::with(['rental', 'tenant', 'unit'])->whereIn('status', RentalApplication::OPEN)->where('reservation_expires_at', '<', now())->get()->each(function ($app) use (&$n) {
             // an accepted application whose agreement is fully signed is no longer a reservation
             if ($app->status === ApplicationStatus::Accepted && $app->rental && app(RentalLifecycleService::class)->agreementIsSigned($app->rental)) return;
             $this->closeOpen($app, ApplicationStatus::Expired);

@@ -18,8 +18,6 @@ class RolesAndPermissionsSeeder extends Seeder
         foreach (Role::cases() as $r) RoleModel::findOrCreate($r->value, 'web');
 
         RoleModel::findByName('superadmin', 'web')->syncPermissions(Permission::all());
-        $admin = RoleModel::findByName('admin', 'web');
-        if ($admin->permissions()->count() === 0) $admin->syncPermissions(config('prms.admin_permissions')); // keep Superadmin edits on re-seed
         app(PermissionRegistrar::class)->forgetCachedPermissions();
     }
 }

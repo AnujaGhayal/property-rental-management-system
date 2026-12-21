@@ -38,12 +38,6 @@ class RentalLifecycleService
         $this->sync($rental);
     }
 
-    public function confirmMoveIn(Rental $rental, User $by): void
-    {
-        $rental->update(['move_in_confirmed_at' => now()]);
-        Audit::log('rental.move_in_confirmed', $rental, null, null, null, $by);
-    }
-
     public function agreementIsSigned(Rental $rental): bool
     {
         return $rental->agreements()->where('status', AgreementStatus::Signed->value)->whereNull('deleted_at')

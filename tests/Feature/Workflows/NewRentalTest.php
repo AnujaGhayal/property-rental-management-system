@@ -125,6 +125,21 @@ class NewRentalTest extends TestCase
         $this->assertSame(UnitStatus::Reserved, $this->unit->refresh()->status);
     }
 
+    public function test_acceptance_is_refused_when_the_unit_was_rented_for_that_period_meanwhile(): void
+    {
+        $app = $this->apply();
+        $start = $app->desired_start_date->copy();
+        \App\Models\Rental::create(['type' => \App\Enums\RentalType::NewRental, 'unit_id' => $this->unit->id, 'property_id' => $this->unit->property_id,
+            'landlord_id' => $this->landlord->id, 'tenant_id' => $this->makeUser(Role::Tenant)->id, 'status' => \App\Enums\RentalStatus::Active,
+            'original_start_date' => $start, 'start_date' => $start, 'end_date' => $start->copy()->addYear()->subDay(), 'duration_months' => 12,
+            'annual_rent' => $this->unit->annual_rent, 'security_deposit' => 0, 'instalment_count' => 1]);   // e.g. registered concurrently by staff
+
+        try { $this->decide($this->pendingApproval($app, $this->landlord), 'approved'); $this->fail('overlapping rental accepted'); }
+        catch (\Illuminate\Validation\ValidationException $e) { $this->assertArrayHasKey('decision', $e->errors()); }
+        $this->assertSame(1, \App\Models\Rental::where('unit_id', $this->unit->id)->count());
+        $this->assertNull($app->refresh()->rental_id);
+    }
+
     public function test_signatures_then_start_date_and_deposit_activate_the_rental(): void
     {
         $app = $this->apply();

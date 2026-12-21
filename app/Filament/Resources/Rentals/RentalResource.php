@@ -10,6 +10,7 @@ use App\Filament\Resources\Rentals\Pages\ViewRental;
 use App\Filament\Resources\Rentals\Support\MidtermMath;
 use App\Filament\Resources\Rentals\Support\RentalActions;
 use App\Filament\Support\ToolsKit;
+use App\Models\Attachment;
 use App\Models\Property;
 use App\Models\Rental;
 use App\Services\RentalService;
@@ -19,6 +20,7 @@ use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Callout;
+use Filament\Schemas\Components\Html;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
@@ -47,7 +49,7 @@ class RentalResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         $u = auth()->user();
-        $q = parent::getEloquentQuery()->visibleTo($u)->with(['unit.building', 'property', 'tenant', 'landlord']);
+        $q = parent::getEloquentQuery()->visibleTo($u)->with(['unit.property', 'property', 'tenant', 'landlord']);
         if ($u && ($u->isStaff() ? ! ToolsKit::can('rentals.view') : false)) return $q->whereRaw('1 = 0');
 
         return $q;
@@ -67,8 +69,10 @@ class RentalResource extends Resource
             ->columns([
                 TextColumn::make('id')->label('#')->sortable(),
                 TextColumn::make('type')->badge()->sortable(),
-                TextColumn::make('status')->badge()->sortable(),
-                TextColumn::make('unit.unit_number')->label('Unit')->description(fn (Rental $r) => $r->property?->name.($r->unit?->building ? ' — '.$r->unit->building->name : ''))->searchable(),
+                TextColumn::make('status')->badge()->sortable()
+                    ->state(fn (Rental $record) => \App\Filament\Support\StatusFilters::rentalLabel($record->status))
+                    ->color(fn (Rental $record) => $record->status->getColor()),
+                TextColumn::make('unit.unit_number')->label('Unit')->description(fn (Rental $r) => $r->property?->name)->searchable(),
                 TextColumn::make('tenant.name')->label('Tenant')->searchable(),
                 TextColumn::make('landlord.name')->label('Landlord')->searchable(),
                 TextColumn::make('start_date')->date('d M Y')->sortable(),
@@ -79,16 +83,10 @@ class RentalResource extends Resource
             ])
             ->filters([
                 SelectFilter::make('type')->options(RentalType::options()),
-                SelectFilter::make('status')->options(RentalStatus::options()),
-                SelectFilter::make('expiring')->label('Expiring within')
-                    ->options([30 => '30 days', 15 => '15 days', 7 => '7 days', 1 => '1 day'])
-                    ->query(function (Builder $query, array $data) {
-                        if (! filled($data['value'])) return $query;
-
-                        return $query->where('status', RentalStatus::Active->value)->whereBetween('end_date', [today()->toDateString(), today()->addDays((int) $data['value'])->toDateString()]);
-                    }),
-                SelectFilter::make('property_id')->label('Property')->searchable()
-                    ->options(fn () => Property::whereIn('id', static::getEloquentQuery()->reorder()->select('rentals.property_id')->distinct())->orderBy('name')->pluck('name', 'id')->all()),
+                SelectFilter::make('status')->options(fn () => \App\Filament\Support\StatusFilters::rentalOptions(static::getEloquentQuery()))
+                    ->query(fn (Builder $query, array $data) => filled($data['value'] ?? null)
+                        ? \App\Filament\Support\StatusFilters::filterRental($query, $data['value'])
+                        : $query),
             ])
             ->recordActions([ViewAction::make(), ...RentalActions::all()]);
     }
@@ -103,12 +101,11 @@ class RentalResource extends Resource
                 ->description('This existing agreement was registered without an uploaded copy. Upload it from the “Upload agreement document” action.')
                 ->visible(fn (Rental $r) => $r->agreement_document_missing),
 
-            Section::make('Rental')->columns(['default' => 1, 'md' => 3])->schema([
+            Section::make('Rental')->columnSpanFull()->columns(['default' => 1, 'md' => 4])->schema([
                 TextEntry::make('type')->badge(),
                 TextEntry::make('status')->badge(),
                 TextEntry::make('id')->label('Reference')->formatStateUsing(fn ($state) => 'RNT-'.str_pad((string) $state, 6, '0', STR_PAD_LEFT)),
                 TextEntry::make('property.name')->label('Property'),
-                TextEntry::make('unit.building.name')->label('Building')->placeholder('—'),
                 TextEntry::make('unit.unit_number')->label('Unit'),
                 TextEntry::make('landlord.name')->label('Landlord'),
                 TextEntry::make('tenant.name')->label('Tenant'),
@@ -119,8 +116,6 @@ class RentalResource extends Resource
                 TextEntry::make('annual_rent')->label('Annual rent')->formatStateUsing($money),
                 TextEntry::make('security_deposit')->label('Security deposit')->formatStateUsing($money),
                 TextEntry::make('instalment_count')->label('Payment plan')->formatStateUsing(fn ($state, $record) => \App\Services\InstalmentCalculator::planLabel((int) $state, (int) $record->duration_months)),
-                TextEntry::make('deposit_received_at')->label('Deposit received')->dateTime('d M Y')->placeholder('Not yet'),
-                TextEntry::make('move_in_confirmed_at')->label('Move-in confirmed')->dateTime('d M Y')->placeholder('Not yet'),
                 TextEntry::make('termination_effective_date')->label('Terminated effective')->date('d M Y')->visible(fn (Rental $r) => $r->termination_effective_date !== null),
                 TextEntry::make('registrar.name')->label('Registered by')->placeholder('—')->visible($isStaff),
                 TextEntry::make('previousRental.id')->label('Previous rental (renewal chain)')->placeholder('—')
@@ -133,25 +128,36 @@ class RentalResource extends Resource
             ]),
 
             Section::make('Midterm summary')->description('Calculated from the agreement dates and the actual payment schedule.')
-                ->visible(fn (Rental $r) => $r->type === RentalType::Midterm)->schema([
+                ->visible(fn (Rental $r) => $r->type === RentalType::Midterm)->columnSpanFull()->schema([
                     TextEntry::make('midterm_summary')->hiddenLabel()->html()->columnSpanFull()
                         ->state(fn (Rental $r) => static::summaryHtml($r)),
                 ]),
 
-            Section::make('Instalment schedule')->schema([
-                RepeatableEntry::make('instalments')->hiddenLabel()->table([
-                    TableColumn::make('#'), TableColumn::make('Due date'), TableColumn::make('Amount'), TableColumn::make('Paid'), TableColumn::make('Status'), TableColumn::make('Paid on'),
-                ])->schema([
-                    TextEntry::make('sequence'),
-                    TextEntry::make('due_date')->date('d M Y'),
-                    TextEntry::make('amount')->formatStateUsing($money),
-                    TextEntry::make('paid_amount')->formatStateUsing($money),
-                    TextEntry::make('display_status')->badge(),
-                    TextEntry::make('paid_at')->date('d M Y')->placeholder('—'),
-                ]),
+            Section::make('Instalment schedule')->columnSpanFull()->schema([
+                Html::make(function (Rental $r) {
+                    $instalments = $r->instalments;
+                    if ($instalments->isEmpty()) return new HtmlString('<p style="color:#a1a1aa;font-size:14px">No instalments recorded.</p>');
+
+                    $rows = $instalments->map(function ($i) {
+                        $status = $i->display_status?->getLabel() ?? '—';
+                        $color = match ($i->display_status?->getColor()) {
+                            'success' => '#4ade80', 'danger' => '#f87171', default => '#93c5fd',
+                        };
+
+                        return '<tr style="border-top:1px solid #303036">'
+                            .'<td style="padding:12px 14px;color:#a1a1aa">'.e($i->sequence).'</td>'
+                            .'<td style="padding:12px 14px;white-space:nowrap">'.e($i->due_date?->format('d M Y') ?? '—').'</td>'
+                            .'<td style="padding:12px 14px;white-space:nowrap">'.e(ToolsKit::money($i->amount)).'</td>'
+                            .'<td style="padding:12px 14px;white-space:nowrap">'.e(ToolsKit::money($i->paid_amount)).'</td>'
+                            .'<td style="padding:12px 14px"><span style="display:inline-block;border:1px solid '.$color.'55;border-radius:999px;background:'.$color.'18;padding:3px 9px;color:'.$color.';font-size:12px">'.e($status).'</span></td>'
+                            .'<td style="padding:12px 14px;white-space:nowrap;color:#a1a1aa">'.e($i->paid_at?->format('d M Y') ?? '—').'</td></tr>';
+                    })->implode('');
+
+                    return new HtmlString('<div style="overflow-x:auto;border:1px solid #3f3f46;border-radius:12px"><table style="width:100%;min-width:680px;border-collapse:collapse;text-align:left;font-size:13px"><thead style="background:#202023;color:#a1a1aa"><tr><th style="padding:12px 14px;font-weight:600">#</th><th style="padding:12px 14px;font-weight:600">Due date</th><th style="padding:12px 14px;font-weight:600">Amount</th><th style="padding:12px 14px;font-weight:600">Paid</th><th style="padding:12px 14px;font-weight:600">Status</th><th style="padding:12px 14px;font-weight:600">Paid on</th></tr></thead><tbody>'.$rows.'</tbody></table></div>');
+                }),
             ]),
 
-            Section::make('Payment history')->collapsible()->schema([
+            Section::make('Payment history')->columnSpanFull()->collapsible()->collapsed()->schema([
                 RepeatableEntry::make('payments')->hiddenLabel()->table([
                     TableColumn::make('Reference'), TableColumn::make('Amount'), TableColumn::make('Method'), TableColumn::make('Status'), TableColumn::make('Paid on'),
                 ])->schema([
@@ -163,31 +169,48 @@ class RentalResource extends Resource
                 ]),
             ]),
 
-            Section::make('Agreements')->description('Each version links to its printable copy; amendments and renewals reference the version they replace.')->schema([
+            Section::make('Agreements')->description('Agreements linked to this rental, including signed copies and renewals.')
+                ->columnSpanFull()->schema([
                 RepeatableEntry::make('agreements')->hiddenLabel()->table([
-                    TableColumn::make('Reference'), TableColumn::make('Kind'), TableColumn::make('Version'), TableColumn::make('Status'), TableColumn::make('Period'), TableColumn::make('Replaces'),
+                    TableColumn::make('Reference'), TableColumn::make('Status'), TableColumn::make('Period'),
                 ])->schema([
                     TextEntry::make('reference')->url(fn ($record) => route('agreements.print', $record), true)->color('primary'),
-                    TextEntry::make('kind')->badge(),
-                    TextEntry::make('version'),
                     TextEntry::make('status')->badge(),
                     TextEntry::make('start_date')->formatStateUsing(fn ($state, $record) => $record->start_date->format('d M Y').' – '.$record->end_date->format('d M Y')),
-                    TextEntry::make('parent.reference')->placeholder('—'),
                 ]),
             ]),
 
-            Section::make('Occupants')->collapsible()->schema([
-                RepeatableEntry::make('occupants')->hiddenLabel()->table([
-                    TableColumn::make('Name'), TableColumn::make('Relationship'), TableColumn::make('Moved in'), TableColumn::make('Moved out'),
-                ])->schema([
-                    TextEntry::make('full_name'),
-                    TextEntry::make('relationship')->formatStateUsing(fn ($state) => str($state)->headline()),
-                    TextEntry::make('moved_in_on')->date('d M Y')->placeholder('—'),
-                    TextEntry::make('moved_out_on')->date('d M Y')->placeholder('—'),
-                ]),
-            ]),
+            Section::make('Uploaded agreement documents')->description('Files attached to agreements for this rental. Select a file to open or download it.')
+                ->columnSpanFull()->schema([
+                    Html::make(function (Rental $r) {
+                        $files = $r->agreements()->with('attachments')->get()
+                            ->flatMap(fn ($agreement) => $agreement->attachments->where('collection', 'agreement')->map(fn (Attachment $file) => [$agreement, $file]));
 
-            Section::make('Renewals & mid-term requests')->collapsible()->schema([
+                        if ($files->isEmpty()) {
+                            return new HtmlString('<div style="border:1px dashed #52525b;border-radius:12px;padding:18px;color:#a1a1aa;font-size:14px">No agreement files have been uploaded.</div>');
+                        }
+
+                        $items = $files->map(function (array $item) {
+                            [$agreement, $file] = $item;
+                            $name = trim((string) ($file->title ?: $file->original_name));
+                            if (preg_match('/^[A-Za-z0-9]{24,}\.[A-Za-z0-9]{2,8}$/', $name)) $name = 'Signed agreement document';
+                            $size = $file->size > 0 ? number_format($file->size / 1024, 0).' KB' : null;
+                            $details = array_filter([$agreement->reference, strtoupper(pathinfo($name, PATHINFO_EXTENSION)), $size]);
+
+                            return '<div style="display:flex;align-items:center;justify-content:space-between;gap:18px;border:1px solid #3f3f46;border-radius:12px;background:#202023;padding:16px">'
+                                .'<div style="display:flex;align-items:center;gap:13px;min-width:0">'
+                                .'<span aria-hidden="true" style="display:flex;align-items:center;justify-content:center;flex:0 0 42px;width:42px;height:42px;border:1px solid #285b55;border-radius:11px;background:#17312f;color:#5eead4;font-size:20px">↗</span>'
+                                .'<span style="display:block;min-width:0"><strong style="display:block;overflow-wrap:anywhere;color:#f4f4f5;font-size:14px">'.e($name).'</strong>'
+                                .'<span style="display:block;margin-top:5px;color:#a1a1aa;font-size:12px">'.e(implode(' · ', $details)).'</span></span></div>'
+                                .'<a href="'.e($file->url()).'" target="_blank" rel="noopener" style="display:inline-flex;flex:0 0 auto;align-items:center;gap:7px;border:1px solid #0f766e;border-radius:9px;background:#0f766e;padding:9px 13px;color:#fff;font-size:13px;font-weight:600;text-decoration:none">Open document <span aria-hidden="true">↗</span></a>'
+                                .'</div>';
+                        })->implode('');
+
+                        return new HtmlString('<div style="display:grid;gap:10px">'.$items.'</div>');
+                    })->columnSpanFull(),
+                ]),
+
+            Section::make('Renewals & mid-term requests')->columnSpanFull()->collapsible()->schema([
                 RepeatableEntry::make('renewalRequests')->label('Renewal requests')->table([
                     TableColumn::make('Proposed period'), TableColumn::make('Proposed rent'), TableColumn::make('Status'), TableColumn::make('Requested'),
                 ])->schema([

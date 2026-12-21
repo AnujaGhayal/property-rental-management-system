@@ -80,10 +80,6 @@ class AuditLogResource extends Resource
             ])
             ->filters([
                 SelectFilter::make('action')->searchable()->options(fn () => AuditLog::query()->distinct()->orderBy('action')->pluck('action', 'action')->all()),
-                SelectFilter::make('user_id')->label('User')->searchable()
-                    ->options(fn () => User::whereIn('id', AuditLog::query()->whereNotNull('user_id')->distinct()->pluck('user_id'))->orderBy('name')->pluck('name', 'id')->all()),
-                SelectFilter::make('subject_type')->label('Subject type')
-                    ->options(fn () => AuditLog::query()->whereNotNull('subject_type')->distinct()->pluck('subject_type')->mapWithKeys(fn ($t) => [$t => class_basename($t)])->all()),
                 Filter::make('created')->label('Date range')->schema([
                     DatePicker::make('from')->label('From')->native(false),
                     DatePicker::make('until')->label('Until')->native(false),

@@ -16,9 +16,10 @@ use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable implements FilamentUser, HasName
 {
-    use HasFactory, HasRoles, SoftDeletes, Auditable;
+    use Auditable, HasFactory, HasRoles, SoftDeletes;
 
     protected $guarded = ['id'];
+
     protected $hidden = ['password', 'remember_token'];
 
     protected function casts(): array
@@ -38,7 +39,9 @@ class User extends Authenticatable implements FilamentUser, HasName
 
     public function canAccessPanel(Panel $panel): bool
     {
-        return $this->status === 'active' && $this->isVerified() && $this->heldRoles() !== [];
+        $roles = $this->heldRoles();
+
+        return $this->status === 'active' && $this->isVerified() && $roles !== [];
     }
 
     public function isVerified(): bool
@@ -58,7 +61,9 @@ class User extends Authenticatable implements FilamentUser, HasName
      */
     public function activeRole(): ?Role
     {
-        if (! app()->bound('request') || ! request()->hasSession() || (int) auth()->id() !== (int) $this->getKey()) return null;
+        if (! app()->bound('request') || ! request()->hasSession() || (int) auth()->id() !== (int) $this->getKey()) {
+            return null;
+        }
         $r = Role::tryFrom((string) request()->session()->get('active_role'));
 
         return $r && $this->hasRole($r->value) ? $r : null;
@@ -72,36 +77,87 @@ class User extends Authenticatable implements FilamentUser, HasName
 
     private function actsAs(Role $role): bool
     {
-        if (! $this->hasRole($role->value)) return false;
+        if (! $this->hasRole($role->value)) {
+            return false;
+        }
         $active = $this->activeRole();
 
         return $active === null || $active === $role;
     }
 
-    public function isSuperadmin(): bool { return $this->actsAs(Role::Superadmin); }
-    public function isAdmin(): bool { return $this->actsAs(Role::Admin); }
-    public function isStaff(): bool { return $this->isSuperadmin() || $this->isAdmin(); }
-    public function isLandlord(): bool { return $this->actsAs(Role::Landlord); }
-    public function isTenant(): bool { return $this->actsAs(Role::Tenant); }
+    public function isSuperadmin(): bool
+    {
+        return $this->actsAs(Role::Superadmin);
+    }
+
+    public function isAdmin(): bool
+    {
+        return $this->actsAs(Role::Admin);
+    }
+
+    public function isStaff(): bool
+    {
+        return $this->isSuperadmin() || $this->isAdmin();
+    }
+
+    public function isLandlord(): bool
+    {
+        return $this->actsAs(Role::Landlord);
+    }
+
+    public function isTenant(): bool
+    {
+        return $this->actsAs(Role::Tenant);
+    }
 
     /** True if the account holds the role, whichever role it is currently acting as (use for data about OTHER people). */
-    public function holdsRole(Role $role): bool { return $this->hasRole($role->value); }
+    public function holdsRole(Role $role): bool
+    {
+        return $this->hasRole($role->value);
+    }
 
     /** Destination for a notification channel, only if that contact point is verified. */
     public function routeFor(string $channel): ?string
     {
         return match ($channel) {
             'email' => $this->email_verified_at ? $this->email : null,
-            'sms' => $this->phone_verified_at ? $this->phone : null,
+            'sms' => config('prms.sms_enabled') && $this->phone_verified_at ? $this->phone : null,
             default => null,
         };
     }
 
-    public function profile(): HasOne { return $this->hasOne(UserProfile::class); }
-    public function landlordDetail(): HasOne { return $this->hasOne(LandlordDetail::class); }
-    public function tenantDetail(): HasOne { return $this->hasOne(TenantDetail::class); }
-    public function properties(): HasMany { return $this->hasMany(Property::class, 'owner_id'); }
-    public function rentalsAsTenant(): HasMany { return $this->hasMany(Rental::class, 'tenant_id'); }
-    public function rentalsAsLandlord(): HasMany { return $this->hasMany(Rental::class, 'landlord_id'); }
-    public function notificationLogs(): HasMany { return $this->hasMany(NotificationLog::class); }
+    public function profile(): HasOne
+    {
+        return $this->hasOne(UserProfile::class);
+    }
+
+    public function landlordDetail(): HasOne
+    {
+        return $this->hasOne(LandlordDetail::class);
+    }
+
+    public function tenantDetail(): HasOne
+    {
+        return $this->hasOne(TenantDetail::class);
+    }
+
+    public function properties(): HasMany
+    {
+        return $this->hasMany(Property::class, 'owner_id');
+    }
+
+    public function rentalsAsTenant(): HasMany
+    {
+        return $this->hasMany(Rental::class, 'tenant_id');
+    }
+
+    public function rentalsAsLandlord(): HasMany
+    {
+        return $this->hasMany(Rental::class, 'landlord_id');
+    }
+
+    public function notificationLogs(): HasMany
+    {
+        return $this->hasMany(NotificationLog::class);
+    }
 }

@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Users\Concerns;
 
 use App\Enums\Role;
+use App\Enums\VerificationStatus;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\User;
 use App\Services\AttachmentService;
@@ -27,6 +28,9 @@ trait PersistsUserExtras
         if ($roles === [] || array_filter($roles, fn ($r) => ! Role::tryFrom((string) $r))) {
             throw ValidationException::withMessages(['data.roles' => 'Select at least one role.']);
         }
+        if (array_intersect($roles, [Role::Landlord->value, Role::Tenant->value]) !== [] && blank($data['email'] ?? null)) {
+            throw ValidationException::withMessages(['data.email' => 'Email is required for Tenant and Landlord accounts.']);
+        }
         if (in_array(Role::Admin->value, $roles, true) && in_array(Role::Superadmin->value, $roles, true)) {
             throw ValidationException::withMessages(['data.roles' => 'A person is either an Admin or a Superadmin, not both.']);
         }
@@ -41,19 +45,26 @@ trait PersistsUserExtras
         $extras = [
             'roles' => $roles, 'changing' => $changing,
             'profile' => Arr::only((array) ($data['profile'] ?? []), ['date_of_birth', 'gender', 'nationality', 'id_type', 'id_number', 'id_expiry_date', 'address_line', 'city', 'country', 'emergency_contact_name', 'emergency_contact_phone']),
-            'landlord' => Arr::except((array) ($data['landlord'] ?? []), ['documents', 'mark_verified']),
-            'markVerified' => (bool) Arr::get($data, 'landlord.mark_verified', false) && ! $record && \App\Filament\Support\ToolsKit::can('landlords.verify', $actor),
+            'landlord' => Arr::except((array) ($data['landlord'] ?? []), ['documents']),
             'documents' => array_values(array_filter((array) Arr::get($data, 'landlord.documents', []))),
             'tenant' => (array) ($data['tenant'] ?? []),
         ];
         foreach (['email' => 'email_verified', 'phone' => 'phone_verified'] as $col => $flag) {
             $on = (bool) ($data[$flag] ?? false);
             $has = $record?->{$col.'_verified_at'};
-            if ($on && ! $has) $data[$col.'_verified_at'] = now();
-            if (! $on && $has) $data[$col.'_verified_at'] = null;
-            if ($on && $has) unset($data[$col.'_verified_at']);
+            if ($on && ! $has) {
+                $data[$col.'_verified_at'] = now();
+            }
+            if (! $on && $has) {
+                $data[$col.'_verified_at'] = null;
+            }
+            if ($on && $has) {
+                unset($data[$col.'_verified_at']);
+            }
         }
-        if ($record) unset($data['status']);                           // status changes only through the audited suspend / reactivate action
+        if ($record) {
+            unset($data['status']);
+        }                           // status changes only through the audited suspend / reactivate action
         $this->extras = $extras;
 
         return Arr::except($data, ['roles', 'profile', 'landlord', 'tenant', 'email_verified', 'phone_verified']);
@@ -68,14 +79,23 @@ trait PersistsUserExtras
             Audit::log('user.role_assigned', $user, ['roles' => $old], ['roles' => $x['roles']]);
         }
         $profile = array_filter($x['profile'], fn ($value) => $value !== null && $value !== '');
-        if ($profile) $user->profile()->updateOrCreate([], $x['profile']);
+        if ($profile) {
+            $user->profile()->updateOrCreate([], $x['profile']);
+        }
         if (in_array(Role::Landlord->value, $x['roles'], true)) {
-            $detail = $user->landlordDetail()->updateOrCreate([], $x['landlord'] ?: ['ownership_type' => 'individual']);
-            if ($x['markVerified']) {
-                $detail->update(['verification_status' => \App\Enums\VerificationStatus::Verified, 'verified_by' => auth()->id(), 'verified_at' => now()]);
-                Audit::log('landlord.verified_on_creation', $user, null, ['by' => auth()->id()]);
+            $existingDetail = $user->landlordDetail()->first();
+            $landlordData = $x['landlord'];
+            if (! $existingDetail) {
+                $landlordData = ['ownership_type' => filled($landlordData['company_name'] ?? null) ? 'company' : 'individual'] + $landlordData;
             }
-            if ($x['documents']) app(AttachmentService::class)->attachStored($detail, $x['documents'], 'documents', auth()->user());
+            $detail = $user->landlordDetail()->updateOrCreate([], $landlordData);
+            if (! $existingDetail && auth()->user()?->isStaff()) {
+                $detail->update(['verification_status' => VerificationStatus::Verified, 'verified_by' => auth()->id(), 'verified_at' => now()]);
+                Audit::log('landlord.verified_on_creation', $user, null, ['by' => auth()->id(), 'automatic' => true]);
+            }
+            if ($x['documents']) {
+                app(AttachmentService::class)->attachStored($detail, $x['documents'], 'documents', auth()->user());
+            }
         }
         if (in_array(Role::Tenant->value, $x['roles'], true)) {
             $user->tenantDetail()->updateOrCreate([], array_merge(['household_size' => 1], array_filter($x['tenant'], fn ($value) => $value !== null)));

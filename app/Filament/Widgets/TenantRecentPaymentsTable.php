@@ -28,10 +28,6 @@ class TenantRecentPaymentsTable extends TableWidget
                 TextColumn::make('status')->badge(),
                 TextColumn::make('paid_at')->label('Paid')->dateTime('d M Y')->placeholder('—'),
             ])
-            ->recordActions([
-                Action::make('receipt')->label('Receipt')->icon('heroicon-o-document-arrow-down')
-                    ->visible(fn (Payment $p) => $p->status->value === 'succeeded')->url(fn (Payment $p) => route('payments.receipt', $p), true),
-            ])
             ->emptyStateHeading('No payments yet')
             ->paginated(false)->defaultPaginationPageOption(5);
     }

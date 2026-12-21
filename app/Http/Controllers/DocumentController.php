@@ -24,7 +24,11 @@ class DocumentController extends Controller
     public function agreement(Agreement $agreement)
     {
         Gate::authorize('view', $agreement);
-        return view('documents.agreement', ['agreement' => $agreement->load('rental.tenant', 'rental.landlord')]);
+        $agreement->load('rental.tenant', 'rental.landlord');
+        $version = preg_quote((string) $agreement->version, '/');
+        $displayBody = preg_replace('/\s*·\s*Version\s+'.$version.'\s*·\s*/u', ' · ', $agreement->body, 1) ?? $agreement->body;
+
+        return view('documents.agreement', compact('agreement', 'displayBody'));
     }
 
     public function receipt(Payment $payment)

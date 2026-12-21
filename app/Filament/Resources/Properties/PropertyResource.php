@@ -10,11 +10,11 @@ use App\Filament\Resources\Properties\Pages\CreateProperty;
 use App\Filament\Resources\Properties\Pages\EditProperty;
 use App\Filament\Resources\Properties\Pages\ListProperties;
 use App\Filament\Resources\Properties\Pages\ViewProperty;
-use App\Filament\Resources\Properties\RelationManagers\BuildingsRelationManager;
 use App\Filament\Resources\Properties\RelationManagers\OwnershipsRelationManager;
 use App\Filament\Resources\Properties\RelationManagers\UnitsRelationManager;
 use App\Filament\Support\ToolsKit;
 use App\Models\Property;
+use App\Models\Attachment;
 use App\Models\User;
 use App\Services\VerificationService;
 use Filament\Actions\Action;
@@ -22,6 +22,7 @@ use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -34,6 +35,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
 
 class PropertyResource extends Resource
@@ -59,6 +61,11 @@ class PropertyResource extends Resource
         return ToolsKit::can('properties.manage') ? $q : $q->whereRaw('1 = 0');
     }
 
+    public static function canEdit(Model $record): bool
+    {
+        return $record instanceof Property && (bool) auth()->user()?->can('update', $record);
+    }
+
     public static function landlordOptions(): array
     {
         return User::role(Role::Landlord->value)->where('status', 'active')->orderBy('name')->get()->mapWithKeys(fn (User $u) => [$u->id => $u->name.' ('.($u->email ?? $u->phone).')'])->all();
@@ -71,7 +78,7 @@ class PropertyResource extends Resource
         return $schema->components([
             Section::make('Property')->columns(['default' => 1, 'md' => 2])->schema([
                 TextInput::make('name')->required()->maxLength(160),
-                Select::make('type')->options(PropertyType::options())->required()->native(false),
+                Select::make('type')->options(PropertyType::residentialOptions())->required()->native(false),
                 Select::make('owner_id')->label('Owner (landlord)')->options(fn () => static::landlordOptions())->searchable()->native(false)
                     ->required($staff)->visible($staff)->disabled(fn (?Property $record) => $record !== null)
                     ->helperText('The owner cannot be changed after the property is created.'),
@@ -80,7 +87,7 @@ class PropertyResource extends Resource
                     ->content(fn (?Property $record) => $record?->status?->getLabel())
                     ->helperText('Changed only by submitting for verification and by the verification decision.'),
                 Textarea::make('description')->rows(4)->maxLength(5000)->columnSpanFull(),
-                TagsInput::make('amenities')->suggestions(['Parking', 'Gym', 'Swimming pool', 'Security', 'Concierge', 'Children\'s play area', 'Sauna', 'Retail', 'Garden', 'BBQ area', 'Community centre'])
+                TagsInput::make('amenities')->suggestions(['Parking', 'Gym', 'Swimming pool', 'Security', 'Children\'s play area', 'Garden', 'BBQ area'])
                     ->helperText('Press Enter after each amenity.')->columnSpanFull(),
             ]),
             Section::make('Address')->columns(['default' => 1, 'md' => 3])->schema([
@@ -94,6 +101,18 @@ class PropertyResource extends Resource
                 TextInput::make('latitude')->numeric()->minValue(-90)->maxValue(90)->step(0.0000001),
                 TextInput::make('longitude')->numeric()->minValue(-180)->maxValue(180)->step(0.0000001),
             ]),
+            Section::make('Ownership document')->description(fn () => auth()->user()?->isStaff()
+                ? 'Upload the title deed to keep it on file. Properties created by staff are approved immediately.'
+                : 'Upload the title deed for administrator review. The property will be listed after approval.')
+                ->visible(fn (?Property $record) => $record === null)
+                ->schema([
+                    FileUpload::make('title_deed_document')->label('Title deed')->required()
+                        ->disk(Attachment::DISK)->visibility('private')->directory('title-deeds')
+                        ->acceptedFileTypes(['application/pdf', 'image/jpeg', 'image/png', 'image/webp'])->maxSize(10240)
+                        ->helperText(fn () => auth()->user()?->isStaff()
+                            ? 'PDF, JPG, PNG, or WebP, up to 10 MB. Stored privately with the property.'
+                            : 'PDF, JPG, PNG, or WebP, up to 10 MB. Stored privately and sent for administrator review.'),
+                ]),
         ]);
     }
 
@@ -137,11 +156,11 @@ class PropertyResource extends Resource
             ])
             ->filters([
                 SelectFilter::make('status')->options(PropertyStatus::options()),
-                SelectFilter::make('type')->options(PropertyType::options()),
-                SelectFilter::make('city')->options(fn () => static::getEloquentQuery()->reorder()->distinct()->orderBy('city')->pluck('city', 'city')->all()),
-                SelectFilter::make('owner_id')->label('Owner')->options(fn () => static::landlordOptions())->searchable()->visible(fn () => auth()->user()?->isStaff()),
             ])
-            ->recordActions([ViewAction::make(), EditAction::make()]);
+            ->recordActions([
+                ViewAction::make(),
+                EditAction::make()->visible(fn (Property $record) => static::canEdit($record)),
+            ]);
     }
 
     /** Landlord: submit a draft / rejected / info-requested property for verification. */
@@ -168,7 +187,6 @@ class PropertyResource extends Resource
     public static function getRelations(): array
     {
         return [
-            BuildingsRelationManager::class,
             UnitsRelationManager::class,
             OwnershipsRelationManager::class,
             AuditHistoryRelationManager::class,

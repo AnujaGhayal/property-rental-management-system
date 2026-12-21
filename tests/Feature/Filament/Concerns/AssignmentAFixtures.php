@@ -6,16 +6,19 @@ use App\Enums\PropertyStatus;
 use App\Enums\Role;
 use App\Enums\UnitStatus;
 use App\Enums\VerificationStatus;
-use App\Models\Building;
 use App\Models\Property;
 use App\Models\PropertyOwnership;
 use App\Models\Unit;
 use App\Models\User;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Facades\Filament;
+use Tests\Concerns\AttachesTitleDeeds;
+use Tests\Concerns\GrantsAdminPermissions;
 
 trait AssignmentAFixtures
 {
+    use AttachesTitleDeeds, GrantsAdminPermissions;
+
     protected User $super;
     protected User $admin;
     protected User $landlord;
@@ -37,6 +40,7 @@ trait AssignmentAFixtures
     {
         $u = User::create(['name' => $name, 'email' => $email, 'phone' => $phone, 'email_verified_at' => now(), 'phone_verified_at' => now(), 'status' => 'active', 'notification_preference' => 'email']);
         $u->assignRole($role->value);
+        if ($role === Role::Admin) $this->grantDefaultAdminPermissions($u);
         if ($role === Role::Landlord) $u->landlordDetail()->create($detail + ['ownership_type' => 'individual', 'verification_status' => VerificationStatus::Verified]);
         if ($role === Role::Tenant) $u->tenantDetail()->create(['household_size' => 1]);
 
@@ -51,14 +55,9 @@ trait AssignmentAFixtures
         return $p;
     }
 
-    protected function building(Property $p, string $name = 'Tower A'): Building
+    protected function unit(Property $p, string $no = '101', string $rent = '120000.00'): Unit
     {
-        return Building::create(['property_id' => $p->id, 'name' => $name, 'floors' => 10]);
-    }
-
-    protected function unit(Property $p, ?Building $b = null, string $no = '101', string $rent = '120000.00'): Unit
-    {
-        return Unit::create(['property_id' => $p->id, 'building_id' => $b?->id, 'unit_number' => $no, 'bedrooms' => 2, 'bathrooms' => 2, 'furnishing' => 'unfurnished',
+        return Unit::create(['property_id' => $p->id, 'unit_number' => $no, 'bedrooms' => 2, 'bathrooms' => 2, 'furnishing' => 'unfurnished',
             'annual_rent' => $rent, 'security_deposit' => '6000.00', 'status' => UnitStatus::Available]);
     }
 }

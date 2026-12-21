@@ -65,7 +65,7 @@
 @endif
 
 @if(auth()->user()->isStaff() || auth()->id() === $approval->requested_by)
- @if($approval->status === \App\Enums\ApprovalStatus::Pending)
+ @if($approval->status === \App\Enums\ApprovalStatus::Pending && auth()->user()->can('resend', $approval))
  <form method="POST" action="{{ route('approvals.resend',$approval) }}">@csrf<button class="btn link" type="submit">Resend notification to approver</button></form>
  @endif
  <details style="margin-top:12px;font-size:13px"><summary>Notification delivery ({{ $approval->notifications->count() }})</summary>

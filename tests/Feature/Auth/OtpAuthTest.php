@@ -2,12 +2,17 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Enums\Role;
+use App\Exceptions\OtpException;
 use App\Mail\OtpMail;
+use App\Models\NotificationLog;
 use App\Models\OtpCode;
 use App\Models\User;
 use App\Services\OtpService;
+use App\Services\SettingsService;
 use App\Services\Sms\ArraySmsDriver;
 use Carbon\Carbon;
+use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
@@ -16,7 +21,7 @@ use Tests\TestCase;
 
 class OtpAuthTest extends TestCase
 {
-    use RefreshDatabase, BuildsDomain;
+    use BuildsDomain, RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -29,8 +34,25 @@ class OtpAuthTest extends TestCase
     private function capturedEmailCode(): string
     {
         $code = null;
-        Mail::assertSent(OtpMail::class, function (OtpMail $m) use (&$code) { $code = $m->code; return true; });
+        Mail::assertSent(OtpMail::class, function (OtpMail $m) use (&$code) {
+            $code = $m->code;
+
+            return true;
+        });
+
         return $code;
+    }
+
+    private function loginAsRole(User $user, string $role): void
+    {
+        Mail::fake();
+        $this->post('/login/send', ['identifier' => $user->email, 'login_as' => $role])->assertRedirect(route('login.verify'));
+        $this->post('/login/verify', ['code' => $this->capturedEmailCode()])->assertRedirect('/portal');
+        $this->assertAuthenticatedAs($user);
+        $this->assertSame($role, session('active_role'));
+        $this->get('/portal')->assertOk();
+        $this->post('/logout');
+        $this->assertGuest();
     }
 
     private function register(array $over = [])
@@ -55,6 +77,53 @@ class OtpAuthTest extends TestCase
         $this->assertSame(0, User::count());
     }
 
+    public function test_registration_rejects_incomplete_or_malformed_email_without_creating_records(): void
+    {
+        foreach (['anujaghayal1@g', 'anuja@gmail', 'bad address@example.com', 'a@@example.com'] as $email) {
+            $this->register(['email' => $email])->assertSessionHasErrors('email');
+        }
+
+        $this->assertDatabaseCount('users', 0);
+        $this->assertDatabaseCount('user_profiles', 0);
+        $this->assertDatabaseCount('tenant_details', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+    public function test_registration_rejects_duplicate_email_and_keeps_existing_records_unchanged(): void
+    {
+        $existing = $this->makeUser(Role::Tenant, ['email' => 'taken@example.com']);
+
+        $this->register(['email' => ' TAKEN@EXAMPLE.COM '])->assertSessionHasErrors('email');
+
+        $this->assertSame(1, User::count());
+        $this->assertSame(1, $existing->profile()->count());
+        $this->assertDatabaseCount('tenant_details', 1);
+    }
+
+    public function test_registration_trims_names_and_normalizes_email_case(): void
+    {
+        Mail::fake();
+
+        $this->register(['name' => '  Élodie O’Connor  ', 'email' => '  ELODIE@EXAMPLE.COM  '])
+            ->assertRedirect(route('register.verify'));
+
+        $user = User::where('email', 'elodie@example.com')->firstOrFail();
+        $this->assertSame('Élodie O’Connor', $user->name);
+    }
+
+    public function test_registration_rejects_missing_or_blank_name_and_invalid_phone_without_creating_records(): void
+    {
+        $this->register(['name' => '   '])->assertSessionHasErrors('name');
+        $this->register(['name' => null])->assertSessionHasErrors('name');
+        $this->register(['phone' => '+971abc501234567'])->assertSessionHasErrors('phone');
+        $this->register(['phone' => ['unexpected']])->assertSessionHasErrors('phone');
+
+        $this->assertDatabaseCount('users', 0);
+        $this->assertDatabaseCount('user_profiles', 0);
+        $this->assertDatabaseCount('tenant_details', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
     public function test_email_registration_sends_otp_and_verifying_logs_in(): void
     {
         Mail::fake();
@@ -62,7 +131,7 @@ class OtpAuthTest extends TestCase
         $user = User::where('email', 'rania@test.local')->firstOrFail();
         $this->assertTrue($user->isTenant());
         $this->assertFalse($user->isVerified(), 'not verified until the code is entered');
-        $this->assertFalse($user->canAccessPanel(\Filament\Facades\Filament::getPanel('portal')) && false);
+        $this->assertFalse($user->canAccessPanel(Filament::getPanel('portal')) && false);
 
         $code = $this->capturedEmailCode();
         $this->post('/register/verify', ['code' => $code])->assertRedirect('/portal');
@@ -90,7 +159,7 @@ class OtpAuthTest extends TestCase
         $row = OtpCode::first();
         $this->assertNotSame($code, $row->code_hash);
         $this->assertTrue(Hash::check($code, $row->code_hash));
-        $this->assertStringNotContainsString($code, json_encode(\App\Models\NotificationLog::all()->toArray()), 'delivery logs must not contain the code');
+        $this->assertStringNotContainsString($code, json_encode(NotificationLog::all()->toArray()), 'delivery logs must not contain the code');
         $this->assertNotContains('code', array_keys($row->getAttributes()));
     }
 
@@ -100,7 +169,9 @@ class OtpAuthTest extends TestCase
         $this->register();
         $code = $this->capturedEmailCode();
         $wrong = $code === '000000' ? '111111' : '000000';
-        for ($i = 0; $i < 5; $i++) $this->post('/register/verify', ['code' => $wrong])->assertSessionHasErrors('code');
+        for ($i = 0; $i < 5; $i++) {
+            $this->post('/register/verify', ['code' => $wrong])->assertSessionHasErrors('code');
+        }
         // after max attempts even the correct code is refused
         $this->post('/register/verify', ['code' => $code])->assertSessionHasErrors('code');
         $this->assertGuest();
@@ -127,17 +198,28 @@ class OtpAuthTest extends TestCase
 
     public function test_code_can_only_be_used_once(): void
     {
-        $user = $this->makeUser(\App\Enums\Role::Tenant);
+        $user = $this->makeUser(Role::Tenant);
         $svc = app(OtpService::class);
         $this->plantOtp($user->email, 'login');
         $svc->verify($user->email, 'login', '123456');
-        $this->expectException(\App\Exceptions\OtpException::class);
+        $this->expectException(OtpException::class);
         $svc->verify($user->email, 'login', '123456');
     }
 
-    public function test_resend_has_a_cooldown_and_hourly_limit(): void
+    public function test_there_is_no_resend_wait_by_default_but_the_hourly_cap_applies(): void
     {
         Mail::fake();
+        $this->register()->assertRedirect(route('register.verify'));
+        foreach (range(1, 4) as $i) {
+            $this->post('/register/resend')->assertSessionHasNoErrors();
+        }   // immediate resends are allowed
+        $this->post('/register/resend')->assertSessionHasErrors('code');                           // 5 per hour reached
+    }
+
+    public function test_resend_cooldown_can_be_switched_on_in_settings(): void
+    {
+        Mail::fake();
+        app(SettingsService::class)->set('otp_resend_cooldown_seconds', 60);
         $this->register()->assertRedirect(route('register.verify'));
         $this->post('/register/resend')->assertSessionHasErrors('code'); // within cooldown
         foreach (range(1, 4) as $i) {
@@ -163,14 +245,14 @@ class OtpAuthTest extends TestCase
 
     public function test_duplicate_verified_account_cannot_register_again(): void
     {
-        $u = $this->makeUser(\App\Enums\Role::Tenant, ['email' => 'taken@test.local']);
+        $u = $this->makeUser(Role::Tenant, ['email' => 'taken@test.local']);
         $this->register(['email' => 'taken@test.local'])->assertSessionHasErrors('email');
     }
 
     public function test_login_with_email_otp(): void
     {
         Mail::fake();
-        $user = $this->makeUser(\App\Enums\Role::Landlord, ['email' => 'land@test.local', 'email_verified_at' => null]);
+        $user = $this->makeUser(Role::Landlord, ['email' => 'land@test.local', 'email_verified_at' => null]);
         $this->post('/login/send', ['identifier' => 'LAND@test.local'])->assertRedirect(route('login.verify'));
         $code = $this->capturedEmailCode();
         $this->post('/login/verify', ['code' => $code])->assertRedirect('/portal');
@@ -179,13 +261,19 @@ class OtpAuthTest extends TestCase
         $this->assertNotNull($user->last_login_at);
     }
 
-    public function test_login_with_sms_otp(): void
+    public function test_tenant_only_users_can_login_with_email_otp(): void
     {
-        $user = $this->makeUser(\App\Enums\Role::Tenant, ['phone' => '+971509998877']);
-        $this->post('/login/send', ['identifier' => '00971509998877'])->assertRedirect(route('login.verify'));
-        preg_match('/(\d{6})/', ArraySmsDriver::last()['message'], $m);
-        $this->post('/login/verify', ['code' => $m[1]])->assertRedirect('/portal');
-        $this->assertAuthenticatedAs($user);
+        Mail::fake();
+        $user = $this->makeUser(Role::Tenant, ['email' => 'tenant-only@test.local']);
+        $this->loginAsRole($user, 'tenant');
+    }
+
+    public function test_landlord_admin_and_superadmin_accounts_can_login(): void
+    {
+        foreach ([Role::Landlord, Role::Admin, Role::Superadmin] as $role) {
+            $user = $this->makeUser($role, ['email' => $role->value.'-eligible@test.local']);
+            $this->loginAsRole($user, $role->value);
+        }
     }
 
     public function test_login_does_not_reveal_whether_an_account_exists(): void
@@ -205,13 +293,13 @@ class OtpAuthTest extends TestCase
 
     public function test_suspended_users_cannot_log_in(): void
     {
-        $u = $this->makeUser(\App\Enums\Role::Tenant, ['status' => 'suspended']);
+        $u = $this->makeUser(Role::Tenant, ['status' => 'suspended']);
         $this->post('/login/send', ['identifier' => $u->email])->assertSessionHasErrors('identifier');
     }
 
     public function test_session_id_is_regenerated_on_login_and_logout_invalidates_the_session(): void
     {
-        $u = $this->makeUser(\App\Enums\Role::Tenant);
+        $u = $this->makeUser(Role::Landlord);
         $this->plantOtp($u->email, 'login');
         $this->withSession(['otp.login' => $u->email]);
         $before = session()->getId();
@@ -234,7 +322,9 @@ class OtpAuthTest extends TestCase
     {
         $this->withSession(['otp.login' => 'x@test.local']);
         $status = null;
-        for ($i = 0; $i < 12; $i++) $status = $this->post('/login/verify', ['code' => '123456'])->status();
+        for ($i = 0; $i < 12; $i++) {
+            $status = $this->post('/login/verify', ['code' => '123456'])->status();
+        }
         $this->assertSame(429, $status);
     }
 
@@ -250,7 +340,7 @@ class OtpAuthTest extends TestCase
     public function test_login_role_picker_lets_staff_in_and_catches_wrong_choices(): void
     {
         Mail::fake();
-        $admin = $this->makeUser(\App\Enums\Role::Admin, ['email' => 'staff@test.local']);
+        $admin = $this->makeUser(Role::Admin, ['email' => 'staff@test.local']);
         $this->get('/login')->assertOk()->assertSee('Superadmin')->assertSee('Admin')->assertSee('Landlord')->assertSee('Tenant');
 
         // wrong choice: refused immediately when asking for the code; no code is sent and the real role is not revealed

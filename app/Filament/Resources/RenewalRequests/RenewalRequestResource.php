@@ -79,7 +79,7 @@ class RenewalRequestResource extends Resource
     public static function eligibleRentals(User $tenant)
     {
         $window = app(SettingsService::class)->int('renewal_window_days');
-        return Rental::with(['unit.property', 'unit.building'])->where('tenant_id', $tenant->id)->where('status', RentalStatus::Active->value)
+        return Rental::with(['unit.property'])->where('tenant_id', $tenant->id)->where('status', RentalStatus::Active->value)
             ->whereDate('end_date', '>=', today())->get()
             ->filter(fn (Rental $r) => $r->daysUntilExpiry() <= $window
                 && ! $r->renewalRequests()->whereIn('status', ['submitted', 'info_requested', 'counteroffered', 'accepted'])->exists()
@@ -88,7 +88,7 @@ class RenewalRequestResource extends Resource
 
     private static function rentalOf(Get $get): ?Rental
     {
-        return $get('rental_id') ? Rental::with(['unit.property', 'unit.building'])->where('tenant_id', \App\Filament\Support\OnBehalf::tenantId($get))->find($get('rental_id')) : null;
+        return $get('rental_id') ? Rental::with(['unit.property'])->where('tenant_id', \App\Filament\Support\OnBehalf::tenantId($get))->find($get('rental_id')) : null;
     }
 
     private static function monthsBetween($start, $end): int
@@ -98,9 +98,8 @@ class RenewalRequestResource extends Resource
 
     public static function form(Schema $schema): Schema
     {
-        $durations = collect([6, 12, 18, 24, 36])->mapWithKeys(fn ($m) => [$m => "$m months"])->all();
         return $schema->components([
-            Section::make('Current rental')->schema([
+            Section::make('Current rental')->columnSpanFull()->columns(['default' => 1, 'md' => 2])->schema([
                 \App\Filament\Support\OnBehalf::tenantSelect(),
                 Select::make('rental_id')->label('Rental to renew')->required()->live()
                     ->options(fn (Get $get) => ($tid = \App\Filament\Support\OnBehalf::tenantId($get)) ? static::eligibleRentals(\App\Models\User::findOrFail($tid))->mapWithKeys(fn (Rental $r) => [$r->id => $r->unit->full_label.' (ends '.$r->end_date->format('d M Y').')'])->all() : [])
@@ -110,10 +109,11 @@ class RenewalRequestResource extends Resource
                         if (! $r) return;
                         $set('proposed_start_date', $r->end_date->copy()->addDay()->toDateString());
                         $set('duration_months', 12);
+                        $set('end_date', RenewalService::endFor($r->end_date->copy()->addDay(), 12)->toDateString());
                         $set('proposed_annual_rent', (string) $r->annual_rent);
                         $set('proposed_security_deposit', (string) $r->security_deposit);
                         $set('proposed_instalment_count', min(12, (int) $r->instalment_count ?: 1));
-                    })->validationMessages(['required' => 'Choose the rental you want to renew.']),
+                    })->columnSpanFull()->validationMessages(['required' => 'Choose the rental you want to renew.']),
                 Html::make(function (Get $get) {
                     $r = static::rentalOf($get);
                     if (! $r) return Ui::note('Select a rental to see its current terms. If the list is empty, none of your rentals is inside the renewal window yet.');
@@ -123,24 +123,24 @@ class RenewalRequestResource extends Resource
                         'Annual rent' => Money::format($r->annual_rent), 'Security deposit' => Money::format($r->security_deposit),
                         'Payment plan' => InstalmentCalculator::planLabel((int) $r->instalment_count, (int) $r->duration_months), 'Previous agreement' => $prev ? new HtmlString(e($prev->reference.' v'.$prev->version).' '.Links::anchor(Links::agreementUrl($prev), 'open')) : 'None on file',
                     ]);
-                }),
+                })->columnSpanFull(),
             ]),
-            Section::make('Proposed renewal')->columns(['default' => 1, 'md' => 2])->schema([
+            Section::make('Proposed renewal')->columnSpanFull()->columns(['default' => 1, 'md' => 2])->schema([
                 DatePicker::make('proposed_start_date')->label('Proposed start date')->required()->native(false)->displayFormat('d M Y')->live()
                     ->minDate(fn (Get $get) => ($r = static::rentalOf($get)) ? $r->end_date->copy()->addDay() : today())
                     ->helperText('Defaults to the day after the current agreement ends and must be after it.')
-                    ->validationMessages(['after_or_equal' => 'The renewal must start after the current agreement ends.']),
-                Select::make('duration_months')->label('Duration')->required()->options($durations)->default(12)->live()
-                    ->afterStateUpdated(function ($state, Get $get, Set $set) {
-                        if ((int) $get('proposed_instalment_count') > (int) $state) $set('proposed_instalment_count', (int) $state);
+                    ->validationMessages(['after_or_equal' => 'The renewal must start after the current agreement ends.'])
+                    ->afterStateUpdated(fn (Get $get, Set $set) => \App\Filament\Support\EndDateField::suggest($get, $set, 'proposed_start_date')),
+                \App\Filament\Support\EndDateField::make('proposed_start_date')
+                    ->afterStateUpdated(function (Get $get, Set $set) {
+                        $m = \App\Filament\Resources\Rentals\Support\MidtermMath::months($get('proposed_start_date'), $get('end_date')) ?? 0;
+                        $set('duration_months', $m);
+                        if ($m && (int) $get('proposed_instalment_count') > $m) $set('proposed_instalment_count', $m);
                     }),
-                Html::make(function (Get $get) {
-                    if (! $get('proposed_start_date') || ! $get('duration_months')) return Ui::note('The end date is calculated from the start date and duration.');
-                    return Ui::kv(['Calculated end date' => RenewalService::endFor($get('proposed_start_date'), (int) $get('duration_months'))->format('d M Y')]);
-                })->columnSpanFull(),
-                TextInput::make('proposed_annual_rent')->label('Proposed annual rent')->numeric()->required()->minValue(1)->step(0.01)->live(onBlur: true)
+                \App\Filament\Support\EndDateField::hiddenMonths(),
+                TextInput::make('proposed_annual_rent')->label('Proposed annual rent')->numeric()->required()->minValue(1)->step(0.01)->maxValue(9999999999.99)->rule('decimal:0,2')->live(onBlur: true)
                     ->prefix(app(SettingsService::class)->currency()),
-                TextInput::make('proposed_security_deposit')->label('Proposed security deposit')->numeric()->required()->minValue(0)->step(0.01)
+                TextInput::make('proposed_security_deposit')->label('Proposed security deposit')->numeric()->required()->minValue(0)->step(0.01)->maxValue(9999999999.99)->rule('decimal:0,2')
                     ->prefix(app(SettingsService::class)->currency())->helperText('A higher deposit than today must be topped up before the renewal starts.'),
                 \Filament\Forms\Components\Radio::make('payment_plan')->label('Payment plan')->required()->inline()->live()->default('fixed')
                     ->options(['fixed' => 'Fixed instalments (choose 1–12)', 'monthly' => 'Monthly (one payment every month)'])->columnSpanFull(),
@@ -207,19 +207,18 @@ class RenewalRequestResource extends Resource
         return Action::make('counter')->label('Counter-offer')->icon('heroicon-o-arrows-right-left')->color('warning')
             ->visible(fn (RenewalRequest $r) => Viewer::is('landlord') && $r->landlord_id === auth()->id() && in_array($r->status, [RequestStatus::Submitted, RequestStatus::InfoRequested], true))
             ->modalHeading('Counter-offer different terms')->modalDescription('The tenant can accept (a new rental and agreement are created) or decline.')
-            ->fillForm(fn (RenewalRequest $r) => ['start_date' => $r->proposed_start_date->toDateString(), 'duration_months' => static::monthsBetween($r->proposed_start_date, $r->proposed_end_date),
+            ->fillForm(fn (RenewalRequest $r) => ['start_date' => $r->proposed_start_date->toDateString(), 'end_date' => $r->proposed_end_date->toDateString(),
                 'annual_rent' => (string) $r->proposed_annual_rent, 'security_deposit' => (string) $r->proposed_security_deposit, 'instalment_count' => $r->proposed_instalment_count])
             ->schema(fn (RenewalRequest $r) => [
                 DatePicker::make('start_date')->label('Start date')->required()->native(false)->live()->minDate($r->rental->end_date->copy()->addDay()),
-                TextInput::make('duration_months')->label('Duration (months)')->numeric()->integer()->required()->minValue(1)->maxValue(app(SettingsService::class)->int('max_duration_months'))->live(onBlur: true),
-                Html::make(fn (Get $get) => $get('start_date') && (int) $get('duration_months') > 0 ? Ui::kv(['Calculated end date' => RenewalService::endFor($get('start_date'), (int) $get('duration_months'))->format('d M Y')]) : ''),
-                TextInput::make('annual_rent')->label('Annual rent')->numeric()->required()->minValue(1)->step(0.01)->prefix(app(SettingsService::class)->currency()),
-                TextInput::make('security_deposit')->label('Security deposit')->numeric()->required()->minValue(0)->step(0.01)->prefix(app(SettingsService::class)->currency()),
+                \App\Filament\Support\EndDateField::make('start_date'),
+                TextInput::make('annual_rent')->label('Annual rent')->numeric()->required()->minValue(1)->step(0.01)->maxValue(9999999999.99)->rule('decimal:0,2')->prefix(app(SettingsService::class)->currency()),
+                TextInput::make('security_deposit')->label('Security deposit')->numeric()->required()->minValue(0)->step(0.01)->maxValue(9999999999.99)->rule('decimal:0,2')->prefix(app(SettingsService::class)->currency()),
                 TextInput::make('instalment_count')->label('Instalments')->numeric()->integer()->required()->minValue(1)->maxValue(36)->helperText('1–12 payments, or equal to the number of months for monthly payments. Cannot exceed the duration in months.'),
                 Textarea::make('note')->label('Note to the tenant')->rows(3)->maxLength(2000),
             ])
             ->action(fn (RenewalRequest $r, array $data) => Service::run(fn () => app(RenewalService::class)->counterOffer($r, auth()->user(),
-                ['start_date' => $data['start_date'], 'duration_months' => $data['duration_months'], 'annual_rent' => $data['annual_rent'], 'security_deposit' => $data['security_deposit'], 'instalment_count' => $data['instalment_count']],
+                ['start_date' => $data['start_date'], 'duration_months' => \App\Filament\Resources\Rentals\Support\MidtermMath::months($data['start_date'], $data['end_date']) ?? 0, 'annual_rent' => $data['annual_rent'], 'security_deposit' => $data['security_deposit'], 'instalment_count' => $data['instalment_count']],
                 $data['note'] ?? null), 'Counter-offer sent'));
     }
 
@@ -261,7 +260,7 @@ class RenewalRequestResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query) => $query->with(['rental.unit.property', 'rental.unit.building', 'tenant']))
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['rental.unit.property', 'tenant']))
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('id')->label('#')->sortable(),
@@ -269,10 +268,16 @@ class RenewalRequestResource extends Resource
                 TextColumn::make('tenant.name')->label('Tenant')->visible(fn () => ! Viewer::is('tenant')),
                 TextColumn::make('proposed_start_date')->label('Proposed start')->date('d M Y')->sortable(),
                 TextColumn::make('proposed_annual_rent')->label('Proposed rent')->formatStateUsing(fn ($state) => Money::format($state)),
-                TextColumn::make('status')->badge()->sortable(),
+                TextColumn::make('status')->badge()->sortable()
+                    ->state(fn (RenewalRequest $record) => \App\Filament\Support\StatusFilters::requestLabel($record->status))
+                    ->color(fn (RenewalRequest $record) => $record->status->getColor()),
                 TextColumn::make('created_at')->label('Submitted')->dateTime('d M Y')->sortable(),
             ])
-            ->filters([SelectFilter::make('status')->options(RequestStatus::options())])
+            ->filters([SelectFilter::make('status')->label('Status')
+                ->options(fn () => \App\Filament\Support\StatusFilters::requestOptions(static::getEloquentQuery()))
+                ->query(fn (Builder $query, array $data) => filled($data['value'] ?? null)
+                    ? \App\Filament\Support\StatusFilters::filterRequest($query, $data['value'])
+                    : $query)])
             ->recordActions([ViewAction::make(), ...static::actions()])
             ->emptyStateHeading('No renewal requests');
     }

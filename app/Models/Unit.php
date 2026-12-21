@@ -9,10 +9,20 @@ use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Validation\ValidationException;
 
 class Unit extends Model
 {
     use SoftDeletes, Auditable;
+
+    protected static function booted(): void
+    {
+        static::saving(function (Unit $unit): void {
+            if (is_numeric($unit->unit_number) && (float) $unit->unit_number <= 0) {
+                throw ValidationException::withMessages(['unit_number' => 'Unit number must be greater than 0.']);
+            }
+        });
+    }
 
     protected $guarded = ['id'];
     protected function casts(): array
@@ -24,14 +34,15 @@ class Unit extends Model
     }
 
     public function property() { return $this->belongsTo(Property::class); }
-    public function building() { return $this->belongsTo(Building::class); }
+    /** Legacy reference retained only to preserve pre-consolidation building data. */
+    public function legacyBuilding() { return $this->belongsTo(Building::class, 'legacy_building_id'); }
     public function rentals() { return $this->hasMany(Rental::class); }
     public function applications() { return $this->hasMany(RentalApplication::class); }
     public function attachments() { return $this->morphMany(Attachment::class, 'attachable'); }
 
     public function getFullLabelAttribute(): string
     {
-        return trim($this->property?->name.' — '.($this->building ? $this->building->name.', ' : '').'Unit '.$this->unit_number);
+        return trim($this->property?->name.' — Unit '.$this->unit_number);
     }
 
     /** Units tenants may search: available, in a verified property. */

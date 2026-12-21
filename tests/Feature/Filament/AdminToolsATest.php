@@ -53,7 +53,7 @@ class AdminToolsATest extends TestCase
         $this->assertFalse(\App\Filament\Resources\AuditLogs\AuditLogResource::canCreate());
         // Admin lacks audit.view until granted
         $this->actingAs($this->admin)->get('/portal/audit-logs')->assertForbidden();
-        Role::findByName('admin')->givePermissionTo('audit.view');
+        $this->admin->givePermissionTo('audit.view');
         app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
         $this->actingAs($this->admin->fresh())->get('/portal/audit-logs')->assertOk();
     }
@@ -95,14 +95,17 @@ class AdminToolsATest extends TestCase
         $this->assertEquals(10, $log->old_values['otp_ttl_minutes']);
     }
 
-    public function test_permissions_matrix_updates_admin_role_audits_and_flushes_cache(): void
+    public function test_permissions_matrix_updates_one_admin_audits_and_flushes_cache(): void
     {
         $this->actingAs($this->super);
+        $otherAdmin = $this->person('Other Admin', 'admin2@t.test', '+971500000003', \App\Enums\Role::Admin);
         $this->assertTrue($this->admin->can('reports.view'));
-        $keep = array_values(array_diff(Role::findByName('admin')->permissions->pluck('name')->all(), ['reports.view']));
+        $keep = array_values(array_diff($this->admin->getDirectPermissions()->pluck('name')->all(), ['reports.view']));
         Livewire::test(ManagePermissions::class)
+            ->fillForm(['admin_user_id' => $this->admin->id])
             ->fillForm(['permissions' => $keep])->callAction('save', data: ['reason' => 'Reports are Superadmin-only now'])->assertHasNoActionErrors();
         $this->assertFalse(\App\Models\User::find($this->admin->id)->can('reports.view'));
+        $this->assertTrue(\App\Models\User::find($otherAdmin->id)->can('reports.view'), 'Other Admin accounts are unaffected');
         $log = AuditLog::where('action', 'permissions.updated')->latest('id')->first();
         $this->assertSame(['reports.view'], $log->new_values['removed']);
         $this->assertSame('Reports are Superadmin-only now', $log->reason);

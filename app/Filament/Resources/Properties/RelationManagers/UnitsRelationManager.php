@@ -27,7 +27,6 @@ class UnitsRelationManager extends RelationManager
         return $table->recordTitleAttribute('unit_number')
             ->columns([
                 TextColumn::make('unit_number')->label('Unit')->searchable(),
-                TextColumn::make('building.name')->placeholder('—'),
                 TextColumn::make('bedrooms')->label('Beds'),
                 TextColumn::make('annual_rent')->label('Annual rent')->formatStateUsing(fn ($state) => ToolsKit::money($state)),
                 TextColumn::make('status')->badge(),

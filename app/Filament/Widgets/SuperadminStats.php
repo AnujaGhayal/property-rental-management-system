@@ -8,7 +8,6 @@ use App\Enums\PaymentStatus;
 use App\Enums\RentalStatus;
 use App\Filament\Support\Viewer;
 use App\Models\ApprovalRequest;
-use App\Models\Building;
 use App\Models\Instalment;
 use App\Models\Payment;
 use App\Models\Property;
@@ -37,7 +36,6 @@ class SuperadminStats extends StatsOverviewWidget
             Stat::make('Landlords', $role('landlord')),
             Stat::make('Tenants', $role('tenant')),
             Stat::make('Properties', Property::count()),
-            Stat::make('Buildings', Building::count()),
             Stat::make('Units', Unit::count()),
             Stat::make('Active rentals', Rental::where('status', RentalStatus::Active->value)->count())->color('success'),
             Stat::make('Expiring within 30 days', Rental::where('status', RentalStatus::Active->value)->whereBetween('end_date', [today(), today()->addDays(30)])->count())->color('warning'),

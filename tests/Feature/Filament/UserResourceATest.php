@@ -69,19 +69,25 @@ class UserResourceATest extends TestCase
         $this->assertSame(3, (int) $u->tenantDetail->household_size);
     }
 
-    public function test_admin_can_create_company_landlord_but_company_fields_are_required(): void
+    public function test_admin_creates_a_landlord_whose_ownership_type_follows_the_company_name(): void
     {
         $this->actingAs($this->admin);
         Livewire::test(CreateUser::class)
-            ->fillForm($this->newUserData('landlord', ['landlord' => ['ownership_type' => 'company']]))
-            ->call('create')->assertHasFormErrors(['landlord.company_name' => 'required', 'landlord.trade_license_number' => 'required']);
-        Livewire::test(CreateUser::class)
-            ->fillForm($this->newUserData('landlord', ['landlord' => ['ownership_type' => 'company', 'company_name' => 'Acme Props LLC', 'trade_license_number' => 'TL-1', 'iban' => 'ae07 0331 2345 6789 0123 456']]))
+            ->fillForm($this->newUserData('landlord', ['landlord' => ['company_name' => 'Acme Props LLC', 'trade_license_number' => 'TL-1']]))
             ->call('create')->assertHasNoFormErrors();
         $d = User::where('email', 'new@t.test')->first()->landlordDetail;
+        $this->assertSame('company', $d->ownership_type);
         $this->assertSame('Acme Props LLC', $d->company_name);
-        $this->assertSame('AE070331234567890123456', $d->iban);
-        $this->assertSame(VerificationStatus::Pending, $d->verification_status);
+        $this->assertSame('TL-1', $d->trade_license_number);
+        $this->assertSame(VerificationStatus::Verified, $d->verification_status);   // landlords created by staff are verified on creation
+        $this->assertDatabaseHas('audit_logs', ['action' => 'landlord.verified_on_creation']);
+    }
+
+    public function test_landlord_without_a_company_name_is_an_individual(): void
+    {
+        $this->actingAs($this->admin);
+        Livewire::test(CreateUser::class)->fillForm($this->newUserData('landlord'))->call('create')->assertHasNoFormErrors();
+        $this->assertSame('individual', User::where('email', 'new@t.test')->first()->landlordDetail->ownership_type);
     }
 
     public function test_admin_cannot_create_admin_or_superadmin_even_with_a_tampered_payload(): void
@@ -185,7 +191,7 @@ class UserResourceATest extends TestCase
     public function test_verification_actions_need_the_verify_permission(): void
     {
         $this->landlord->landlordDetail->update(['verification_status' => VerificationStatus::Pending]);
-        \Spatie\Permission\Models\Role::findByName('admin')->revokePermissionTo('landlords.verify');
+        $this->admin->revokePermissionTo('landlords.verify');
         app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
         $this->actingAs($this->admin->fresh());
         Livewire::test(ViewUser::class, ['record' => $this->landlord->id])->assertActionHidden('approve');

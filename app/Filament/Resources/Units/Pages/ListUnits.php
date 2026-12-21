@@ -6,7 +6,6 @@ use App\Filament\Resources\Units\UnitResource;
 use App\Enums\Furnishing;
 use App\Filament\Support\PropertyScope;
 use App\Filament\Support\ToolsKit;
-use App\Models\Building;
 use App\Services\SettingsService;
 use App\Services\UnitBulkService;
 use Filament\Actions\Action;
@@ -20,7 +19,6 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
-use Filament\Schemas\Components\Utilities\Set;
 use Illuminate\Validation\ValidationException;
 use Filament\Resources\Pages\ListRecords;
 
@@ -40,7 +38,6 @@ class ListUnits extends ListRecords
                     Section::make('Where')->columns(['default' => 1, 'md' => 2])->schema([
                         Select::make('property_id')->label('Property')->required()->searchable()->native(false)->live()
                             ->options(fn () => PropertyScope::properties(auth()->user(), 'units.manage')->orderBy('name')->pluck('name', 'id')->all())
-                            ->afterStateUpdated(fn (Set $set) => $set('building_id', null))
                             ->createOptionForm([
                                 TextInput::make('name')->required()->maxLength(160),
                                 \Filament\Forms\Components\Select::make('type')->options(\App\Enums\PropertyType::options())->required()->native(false),
@@ -53,26 +50,14 @@ class ListUnits extends ListRecords
                                 abort_unless(ToolsKit::can('properties.manage'), 403);
                                 $owner = \App\Models\User::find($data['owner_id']);
                                 if (! $owner || ! $owner->holdsRole(\App\Enums\Role::Landlord)) throw ValidationException::withMessages(['owner_id' => 'Select a landlord as the owner.']);
-                                $p = \App\Models\Property::create($data + ['status' => \App\Enums\PropertyStatus::Draft->value, 'country' => 'United Arab Emirates']);
-                                \App\Support\Audit::log('property.created', $p, null, ['name' => $p->name, 'via' => 'bulk unit creation']);
+                                // Staff-created properties are approved immediately (there is no draft status).
+                                $p = \App\Models\Property::create($data + ['status' => \App\Enums\PropertyStatus::Verified->value, 'country' => 'United Arab Emirates',
+                                    'verified_by' => auth()->id(), 'verified_at' => now(), 'verification_notes' => 'Created and approved by staff during bulk unit creation.']);
+                                \App\Support\Audit::log('property.created_and_verified', $p, null, ['owner_id' => $p->owner_id, 'via' => 'bulk unit creation']);
 
                                 return $p->getKey();
                             })
                             ->helperText('Property not listed? Use the + to add it (landlords only see their own properties).'),
-                        Select::make('building_id')->label('Building')->searchable()->native(false)->placeholder('No building (standalone)')
-                            ->options(fn (Get $get) => $get('property_id') ? Building::where('property_id', $get('property_id'))->orderBy('name')->pluck('name', 'id')->all() : [])
-                            ->createOptionForm([
-                                TextInput::make('name')->required()->maxLength(160),
-                                TextInput::make('floors')->numeric()->integer()->required()->minValue(1)->maxValue(300)->default(1),
-                            ])->createOptionModalHeading('Add a building that is not listed')
-                            ->createOptionAction(fn ($action) => $action->visible(fn () => ToolsKit::can('buildings.manage')))
-                            ->createOptionUsing(function (array $data, Get $get) {
-                                $property = PropertyScope::assertProperty($get('property_id') ? (int) $get('property_id') : null, 'buildings.manage', 'property_id');
-                                if (Building::withTrashed()->where('property_id', $property->id)->where('name', $data['name'])->exists()) throw ValidationException::withMessages(['name' => 'This property already has a building with that name.']);
-
-                                return Building::create($data + ['property_id' => $property->id])->getKey();
-                            })
-                            ->helperText(fn (Get $get) => $get('property_id') && ! Building::where('property_id', $get('property_id'))->exists() ? 'This property has no buildings yet — leave empty for standalone units, or use the + to add one.' : 'Leave empty if the units are not inside a building.'),
                     ]),
                     Section::make('Numbering')->description('Unit number = prefix + floor + position (2 digits). Floor 3, position 7 → 307.')->columns(['default' => 2, 'md' => 4])->schema([
                         TextInput::make('prefix')->maxLength(10)->placeholder('e.g. A-')->live(onBlur: true),
@@ -105,8 +90,7 @@ class ListUnits extends ListRecords
                 ->action(function (array $data) {
                     try {
                         $property = PropertyScope::assertProperty($data['property_id'] ?? null, 'units.manage', 'property_id');
-                        $building = PropertyScope::assertBuilding($data['building_id'] ?? null, $property, 'building_id');
-                        $n = app(UnitBulkService::class)->create($property, $building?->id, $data, auth()->user());
+                        $n = app(UnitBulkService::class)->create($property, $data, auth()->user());
                         Notification::make()->success()->title($n.' units created')->body('They are available for rent. Open the Units list to review or edit them.')->send();
                     } catch (ValidationException $e) {
                         ToolsKit::notifyInvalid($e);

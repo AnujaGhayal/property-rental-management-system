@@ -25,5 +25,5 @@ class ViewPropertySubmission extends ViewRecord
                     $ok = app(\App\Services\PropertySubmissionService::class)->resendInvite($this->getRecord(), auth()->user());
                     \Filament\Notifications\Notification::make()->title($ok ? 'Invitation sent' : 'Could not send the email, try again later')->{$ok ? 'success' : 'danger'}()->send();
                 }),
-            ApprovalActions::review(), ApprovalActions::intervene()]; }
+            ApprovalActions::review(), ApprovalActions::adminPropertyReview(), ApprovalActions::intervene()]; }
 }

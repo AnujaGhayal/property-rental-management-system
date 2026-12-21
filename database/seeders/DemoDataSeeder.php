@@ -6,7 +6,6 @@ use App\Enums\PropertyStatus;
 use App\Enums\Role;
 use App\Enums\UnitStatus;
 use App\Enums\VerificationStatus;
-use App\Models\Building;
 use App\Models\Property;
 use App\Models\PropertyOwnership;
 use App\Models\Rental;
@@ -29,10 +28,25 @@ use Illuminate\Support\Facades\Config;
  */
 class DemoDataSeeder extends Seeder
 {
+    /**
+     * Permissions the demo Admin account starts with. Admin permissions are assigned per account;
+     * settings, permissions, admin management and the audit log stay Superadmin-only unless granted.
+     *
+     * @var list<string>
+     */
+    private const DEMO_ADMIN_PERMISSIONS = [
+        'landlords.manage', 'tenants.manage', 'landlords.verify', 'properties.manage', 'properties.verify', 'units.manage',
+        'rentals.view', 'rentals.midterm', 'rentals.manage', 'applications.manage', 'renewals.manage', 'midterm-requests.manage',
+        'agreements.manage', 'payments.manage', 'reports.view', 'approvals.intervene',
+    ];
+
     private function user(string $name, string $email, string $phone, Role $role, array $extra = []): User
     {
         $u = User::updateOrCreate(['email' => $email], ['name' => $name, 'phone' => $phone, 'email_verified_at' => now(), 'phone_verified_at' => now(), 'status' => 'active', 'notification_preference' => 'both']);
         $u->syncRoles([$role->value]);
+        if ($role === Role::Admin) {
+            $u->givePermissionTo(array_values(array_intersect(self::DEMO_ADMIN_PERMISSIONS, config('prms.permissions'))));
+        }
         $u->profile()->firstOrCreate([], ['nationality' => 'Demo', 'id_type' => 'emirates_id', 'id_number' => '784-0000-'.random_int(1000000, 9999999).'-0', 'city' => 'Dubai', 'country' => 'United Arab Emirates', 'address_line' => 'Demo address, Dubai']);
         if ($role === Role::Landlord) $u->landlordDetail()->firstOrCreate([], $extra + ['ownership_type' => 'individual', 'verification_status' => VerificationStatus::Verified, 'verified_at' => now()]);
         if ($role === Role::Tenant) $u->tenantDetail()->firstOrCreate([], ['occupation' => 'Engineer', 'employer' => 'Demo LLC', 'monthly_income' => 25000, 'household_size' => 2]);
@@ -47,9 +61,9 @@ class DemoDataSeeder extends Seeder
         return $p;
     }
 
-    private function unit(Property $p, ?Building $b, string $no, int $beds, string $rent, string $deposit): Unit
+    private function unit(Property $p, string $no, int $beds, string $rent, string $deposit): Unit
     {
-        return Unit::create(['property_id' => $p->id, 'building_id' => $b?->id, 'unit_number' => $no, 'floor' => (int) substr($no, 0, 1), 'bedrooms' => $beds, 'bathrooms' => max(1, $beds), 'area_sqm' => 45 + $beds * 30,
+        return Unit::create(['property_id' => $p->id, 'unit_number' => $no, 'floor' => (int) substr($no, 0, 1), 'bedrooms' => $beds, 'bathrooms' => max(1, $beds), 'area_sqm' => 45 + $beds * 30,
             'furnishing' => $beds > 1 ? 'semi_furnished' : 'unfurnished', 'annual_rent' => $rent, 'security_deposit' => $deposit, 'status' => UnitStatus::Available, 'available_from' => today()->subYear()]);
     }
 
@@ -65,19 +79,17 @@ class DemoDataSeeder extends Seeder
         $l3 = $this->user('Nadia Newlandlord', 'landlord3@prms.test', '+971500000013', Role::Landlord, ['verification_status' => VerificationStatus::Pending, 'verified_at' => null]);
         $t = collect(range(1, 4))->map(fn ($i) => $this->user(['', 'Tariq Tenant', 'Tina Tenant', 'Tom Tenant', 'Tala Tenant'][$i], "tenant$i@prms.test", '+9715000001'.$i.'0', Role::Tenant));
 
-        // properties / buildings / units
+        // properties and their units
         $marina = $this->property($l1, 'Marina Heights', 'apartment', 'Dubai Marina', PropertyStatus::Verified, 'TD-1001');
-        $bldA = Building::create(['property_id' => $marina->id, 'name' => 'Tower A', 'code' => 'A', 'floors' => 20, 'total_units' => 80, 'has_parking' => true, 'has_elevator' => true]);
-        $u101 = $this->unit($marina, $bldA, '101', 1, '90000.00', '4500.00');
-        $u102 = $this->unit($marina, $bldA, '102', 2, '120000.00', '6000.00');
-        $u201 = $this->unit($marina, $bldA, '201', 2, '125000.00', '6250.00');
-        $u202 = $this->unit($marina, $bldA, '202', 3, '160000.00', '8000.00');
+        $u101 = $this->unit($marina, '101', 1, '90000.00', '4500.00');
+        $u102 = $this->unit($marina, '102', 2, '120000.00', '6000.00');
+        $u201 = $this->unit($marina, '201', 2, '125000.00', '6250.00');
+        $u202 = $this->unit($marina, '202', 3, '160000.00', '8000.00');
         $villas = $this->property($l1, 'Palm Villas', 'villa', 'Palm Jumeirah', PropertyStatus::Verified, 'TD-1002');
-        $this->unit($villas, null, 'V1', 4, '420000.00', '21000.00');
+        $this->unit($villas, 'V1', 4, '420000.00', '21000.00');
         $down = $this->property($l2, 'Downtown Residence', 'apartment', 'Downtown', PropertyStatus::Verified, 'TD-2001');
-        $bldD = Building::create(['property_id' => $down->id, 'name' => 'Block D', 'code' => 'D', 'floors' => 12, 'total_units' => 40, 'has_parking' => true, 'has_elevator' => true]);
-        $d301 = $this->unit($down, $bldD, '301', 1, '98000.00', '4900.00');
-        $this->unit($down, $bldD, '302', 2, '132000.00', '6600.00');
+        $d301 = $this->unit($down, '301', 1, '98000.00', '4900.00');
+        $this->unit($down, '302', 2, '132000.00', '6600.00');
         $pending = $this->property($l2, 'Creek Lofts (pending)', 'apartment', 'Dubai Creek', PropertyStatus::PendingVerification, 'TD-2002');
         app(ApprovalService::class)->requestFromAdmins(\App\Enums\ApprovalType::PropertyVerification, $pending, $l2, 'Property “Creek Lofts” submitted for verification.');
         app(ApprovalService::class)->requestFromAdmins(\App\Enums\ApprovalType::LandlordVerification, $l3->landlordDetail, $l3, 'Landlord Nadia Newlandlord submitted her profile for verification.');
